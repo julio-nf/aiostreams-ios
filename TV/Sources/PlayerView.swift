@@ -109,6 +109,8 @@ final class PlayerModel: ObservableObject {
     private let animeUpscaling: Bool
     /// HDR10 tone mapping's target in nits, 0 for off.
     private let toneMapNits: Int
+    /// Profile 7 FEL dual-layer composition (AetherEngine's preferDualLayerDolbyVision).
+    private let dualLayerDolbyVision: Bool
     private let rules: PlayerRules
     /// The server's segments, before the file's chapters are weighed against them.
     private var serverSegments: [MediaSegment] = []
@@ -126,6 +128,7 @@ final class PlayerModel: ObservableObject {
          audioDelay: Double = 0, subtitleDelay: Double = 0,
          liveDisplay: (rate: Bool, range: Bool) = (true, true),
          look: SubtitleLook = SubtitleLook(), speakers: SpatialSpeakerLayout? = .l714, animeUpscaling: Bool = false, toneMapNits: Int = 0,
+         dualLayerDolbyVision: Bool = false,
          userId: String? = nil, rules: PlayerRules = PlayerRules()) {
         self.request = request
         isLive = request.source.isInfiniteStream == true || request.item.isChannel
@@ -141,6 +144,7 @@ final class PlayerModel: ObservableObject {
         self.speakers = speakers
         self.animeUpscaling = animeUpscaling
         self.toneMapNits = toneMapNits
+        self.dualLayerDolbyVision = dualLayerDolbyVision
         self.rules = rules
         self.userId = userId
         engine = SharedEngine.engine
@@ -280,6 +284,8 @@ final class PlayerModel: ObservableObject {
         options.matchContentEnabled = Self.window?.avDisplayManager.isDisplayCriteriaMatchingEnabled ?? true
         // Serves Dolby Vision profile 8 as profile 5 on a TV without Dolby Vision; ignored on one with it.
         options.forceDolbyVisionOnNonDVDisplay = true
+        // Profile 7 FEL dual-layer composition (falls back to single-layer curve fold when off or unavailable).
+        options.preferDualLayerDolbyVision = dualLayerDolbyVision && !request.isTrailer
         options.externalSubtitles = serverSubtitles()
         // The tracks the web app would start with: the account's languages and track types, with
         // the show's pick first. Where the server describes the version's streams, the pick is made

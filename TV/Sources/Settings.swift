@@ -208,6 +208,10 @@ final class Preferences: ObservableObject {
     @Published var toneMapNits: Int = UserDefaults.standard.integer(forKey: "video.toneMapNits") {
         didSet { UserDefaults.standard.set(toneMapNits, forKey: "video.toneMapNits") }
     }
+    /// Profile 7 FEL dual-layer composition (AetherEngine's preferDualLayerDolbyVision).
+    @Published var dualLayerDolbyVision: Bool = UserDefaults.standard.object(forKey: "video.dualLayerDolbyVision") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(dualLayerDolbyVision, forKey: "video.dualLayerDolbyVision") }
+    }
     /// The Glass settings (the web app's Theme > Glass), kept on this Apple TV.
     @Published var glassSurface: String = UserDefaults.standard.string(forKey: GlassSetting.surfaceKey) ?? "solid" {
         didSet { UserDefaults.standard.set(glassSurface, forKey: GlassSetting.surfaceKey) }
@@ -596,6 +600,12 @@ struct SettingsView: View {
                                       current: String(prefs.toneMapNits)) { prefs.toneMapNits = Int($0) ?? 0 }
                 }
                 note(L("For a TV dimmer than the film: HDR10 brighter than the peak you choose is rolled off by the app, so highlights keep their detail, and the TV is told not to dim it again. Pick your TV's peak brightness. Needs tvOS 26; Dolby Vision, HLG and SDR are left as they are. A title it maps has no Picture in Picture, and Atmos in Dolby Digital Plus plays without its heights."))
+                if AetherEngine.OptionalComponent.dualLayerDolbyVision.isBuiltIn {
+                    row(L("Dual-layer Dolby Vision"), value: prefs.dualLayerDolbyVision ? L("On") : L("Off")) {
+                        prefs.dualLayerDolbyVision.toggle()
+                    }
+                    note(L("Decodes and composes both layers of Dolby Vision Profile 7 FEL sources on the GPU. Off, falls back to single-layer curve fold. Changes take effect from the next title."))
+                }
             }
         case .audio:
             // The web app's Audio and Subtitles pages: the account's languages and track choice.

@@ -85,6 +85,7 @@ struct PlayerScreen: View {
             speakers: prefs.speakers,
             animeUpscaling: prefs.animeUpscaling,
             toneMapNits: prefs.toneMapNits,
+            dualLayerDolbyVision: prefs.dualLayerDolbyVision,
             userId: session.userId,
             rules: prefs.playerRules
         )
