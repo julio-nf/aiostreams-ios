@@ -1,0 +1,89 @@
+diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
+index e2b7434..d2671d0 100644
+--- a/packages/web/src/app/settings/player.tsx
++++ b/packages/web/src/app/settings/player.tsx
+@@ -473,6 +473,7 @@ function VideoCard() {
+         />
+       )}
+       {shell && appleTv() && dolbyVision && <DolbyVisionFelSwitch />}
++      {shell && appleTv() && dolbyVision && <DualLayerDolbyVisionSwitch />}
+       {shell && appleTv() && <HdrToneMapSelect />}
+       {(shell ? canUpscale() : webGpu) && (
+         <Switch
+@@ -661,6 +662,25 @@ function DolbyVisionFelSwitch() {
+   );
+ }
+ 
++/**
++ * The Apple TV app's Dual-layer Dolby Vision Profile 7 FEL switch (`settings.video.dualLayerDolbyVision`,
++ * AIOStreamsTVOS). Shown only under the Dolby Vision switch, which it depends on. In the app's own catalog (`tvText`).
++ */
++function DualLayerDolbyVisionSwitch() {
++  const [dualLayer, setDualLayer] = useSetting(
++    settings.video.dualLayerDolbyVision
++  );
++  return (
++    <Switch
++      side="right"
++      label={tvText('dolbyVision.dualLayerLabel')}
++      help={tvText('dolbyVision.dualLayerHelp')}
++      value={dualLayer}
++      onValueChange={setDualLayer}
++    />
++  );
++}
++
+ /**
+  * The Apple TV app's HDR10 tone mapping (`settings.video.hdrToneMap`, AIOStreamsTVOS): the engine maps an
+  * HDR10 video brighter than the chosen peak down to it. In the app's own catalog (`tvText`).
+diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
+index f7601b0..627b1d7 100644
+--- a/packages/web/src/lib/hosts/shell/player.ts
++++ b/packages/web/src/lib/hosts/shell/player.ts
+@@ -613,6 +613,8 @@ export function playerSettings() {
+       upscalingAnime: upscalingAnime(),
+       // Only with Dolby Vision on: the switch is hidden without it, and a stored choice is ignored.
+       dolbyVisionFel: video.dolbyVision.read() && video.dolbyVisionFel.read(),
++      dualLayerDolbyVision:
++        video.dolbyVision.read() && video.dualLayerDolbyVision.read(),
+       // The display peak HDR10 videos are tone mapped to, in nits, 0 for off.
+       hdrToneMapNits: Number(video.hdrToneMap.read()) || 0,
+       // SDR 1080p upscaled to a 4K display with Lanczos-3.
+diff --git a/packages/web/src/lib/hosts/shell/tvos-text.ts b/packages/web/src/lib/hosts/shell/tvos-text.ts
+index 686e45a..f75fe03 100644
+--- a/packages/web/src/lib/hosts/shell/tvos-text.ts
++++ b/packages/web/src/lib/hosts/shell/tvos-text.ts
+@@ -30,6 +30,8 @@ const TEXT = {
+     "upscaling.otherHelp": "Upscales films and shows that aren't anime, below 1080p, from tvOS 26: SD video, such as DVDs, with the Apple TV's super resolution, which cleans up compression but can soften faces and fine detail, and 720p with Lanczos, which keeps it sharp. HDR and Dolby Vision videos, videos about as large as the screen, live channels and trailers stay as they are. Switching it during a video reopens the video where it is.",
+     "dolbyVision.felLabel": "Dolby Vision profile 7 FEL",
+     "dolbyVision.felHelp": "Plays profile 7 videos with a full enhancement layer (some UHD Blu-ray remuxes) with that layer folded into the picture's brightness curves, so a Dolby Vision TV shows more of the disc's detail. Starts and seeks take a little longer.",
++    "dolbyVision.dualLayerLabel": "Dual-layer Dolby Vision (Profile 7 FEL)",
++    "dolbyVision.dualLayerHelp": "Decodes and composes both layers of Dolby Vision profile 7 FEL sources on the GPU. Off, falls back to single-layer curve fold or profile 8.1. Takes effect from the next video.",
+     "toneMap.label": "HDR10 tone mapping",
+     "toneMap.help": "Maps HDR10 videos mastered brighter than your TV down to its peak brightness, so highlights keep their detail instead of clipping. Choose the peak your TV reaches. Dolby Vision, HDR10+ and HLG videos, and videos already within the peak, stay as they are. A tone-mapped video has no picture-in-picture and plays Dolby Digital Plus Atmos without its heights.",
+     "toneMap.nits": "{n} nits",
+@@ -734,6 +736,8 @@ const TEXT = {
+     "upscaling.otherHelp": "Melhora a imagem de filmes e séries que não são animes, abaixo de 1080p, a partir do tvOS 26: vídeo SD, como DVDs, com a super-resolução da Apple TV, que limpa a compressão mas pode suavizar rostos e detalhes finos, e 720p com Lanczos, que continua nítido. Vídeos HDR e Dolby Vision, vídeos com tamanho próximo ao da tela, canais ao vivo e trailers permanecem como estão. Alterar a opção durante um vídeo o reabre no mesmo ponto.",
+     "dolbyVision.felLabel": "Dolby Vision perfil 7 FEL",
+     "dolbyVision.felHelp": "Reproduz vídeos de perfil 7 com camada de aprimoramento completa (alguns remuxes de UHD Blu-ray) incorporando essa camada às curvas de brilho da imagem, para que uma TV Dolby Vision mostre mais detalhes do disco. A inicialização e a busca demoram um pouco mais.",
++    "dolbyVision.dualLayerLabel": "Dolby Vision de camada dupla (Perfil 7 FEL)",
++    "dolbyVision.dualLayerHelp": "Decodifica e compõe ambas as camadas de fontes Dolby Vision perfil 7 FEL na GPU. Desativado, usa a dobra de curvas em camada única ou perfil 8.1. Vale a partir do próximo vídeo.",
+     "toneMap.label": "Mapeamento de tons HDR10",
+     "toneMap.help": "Ajusta vídeos HDR10 masterizados com mais brilho do que sua TV ao brilho máximo dela, para que as luzes altas mantenham os detalhes em vez de serem cortadas. Escolha o brilho máximo que sua TV atinge. Vídeos Dolby Vision, HDR10+ e HLG, e os que já estão dentro do brilho máximo, permanecem como estão. Um vídeo com mapeamento de tons não tem picture-in-picture e reproduz Dolby Digital Plus Atmos sem as alturas.",
+     "toneMap.nits": "{n} nits",
+diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
+index 068f7d5..4550819 100644
+--- a/packages/web/src/lib/settings/index.ts
++++ b/packages/web/src/lib/settings/index.ts
+@@ -903,6 +903,11 @@ export const settings = {
+       'aiostreams-web-video-dolby-vision-fel',
+       false
+     ),
++    /** The Apple TV app decodes and composes both layers of Dolby Vision profile 7 FEL videos on the GPU (AIOStreamsTVOS). */
++    dualLayerDolbyVision: device<boolean>(
++      'aiostreams-web-video-dual-layer-dolby-vision',
++      true
++    ),
+     /** The peak the Apple TV app tone maps brighter HDR10 videos to, in nits, or off (AIOStreamsTVOS). */
+     hdrToneMap: device<HdrToneMap>(
+       'aiostreams-web-video-hdr-tone-map',

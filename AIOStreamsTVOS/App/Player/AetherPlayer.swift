@@ -701,6 +701,12 @@ final class AetherPlayer {
         // and the engine pauses it by itself where the TV can't use it (a display without Dolby Vision).
         // The audio stays AVPlayer's, so Atmos objects keep playing.
         options.foldsDolbyVisionFEL = settings.dolbyVision && settings.dolbyVisionFel
+        // The page's Dual-layer Dolby Vision switch (patches/web/9001), on by default and only with Dolby
+        // Vision on. Decodes and composes both layers of Profile 7 FEL sources on the GPU
+        // (`DualLayerDolbyVision`); off, falls back to single-layer curve fold (if enabled above) or 8.1.
+        if AetherEngine.OptionalComponent.dualLayerDolbyVision.isBuiltIn {
+            options.preferDualLayerDolbyVision = settings.dolbyVision && settings.dualLayerDolbyVision && !request.isTrailer
+        }
         // The page's HDR10 tone mapping (patches/web/0072), off by default: an HDR10 video whose declared
         // peak is above the chosen one plays on the engine's software player, each frame tone mapped
         // (BT.2390) to that peak, and the TV is told it, so it doesn't tone map again (#957, engine 7.68).

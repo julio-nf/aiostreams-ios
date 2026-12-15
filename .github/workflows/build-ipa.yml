@@ -184,8 +184,9 @@ jobs:
           [ "$build" -gt 474 ] || { echo "build number $build isn't past 474" >&2; exit 1; }
           tag="$RELEASE_TAG"
           [ -n "$tag" ] || tag=$(git describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null \
-            || git describe --tags --abbrev=0 --match 'v[0-9]*')
+            || git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
           version="${tag#v}"
+          [ -n "$version" ] || version=$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' project.yml | head -n 1)
           [[ "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "not a bundle version: '$version'" >&2; exit 1; }
           echo "version $version ($build)"
           echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"

@@ -145,6 +145,9 @@ struct PlayerSettings: Equatable {
     /// The page's Dolby Vision profile 7 FEL switch (patches/web/0039): fold such a video's enhancement layer into its curves.
     /// The page sends it false while its Dolby Vision switch is off, and `AetherPlayer.options` checks again.
     var dolbyVisionFel = false
+    /// The page's Dual-layer Dolby Vision switch (patches/web/9001): decode and compose both layers of
+    /// Profile 7 FEL sources on the GPU (`preferDualLayerDolbyVision`). On by default while Dolby Vision is on.
+    var dualLayerDolbyVision = true
     /// The page's HDR10 tone mapping (patches/web/0072): the display peak in nits an HDR10 video brighter
     /// than it is mapped down to, 0 for off (`AetherPlayer.options`).
     var hdrToneMapNits = 0.0
@@ -256,6 +259,7 @@ enum PlayerProtocol {
         settings.upscaling = message.flag("upscaling") == true
         settings.upscalingAnime = message.flag("upscalingAnime") == true
         settings.dolbyVisionFel = message.flag("dolbyVisionFel") == true
+        settings.dualLayerDolbyVision = message.flag("dualLayerDolbyVision") != false
         // Only the page's own choices; anything else is off.
         let toneMapNits = message.number("hdrToneMapNits") ?? 0
         settings.hdrToneMapNits = hdrToneMapPeaks.contains(toneMapNits) ? toneMapNits : 0

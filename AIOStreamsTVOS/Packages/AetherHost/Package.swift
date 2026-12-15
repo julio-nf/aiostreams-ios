@@ -46,8 +46,9 @@ import PackageDescription
  * `DolbyVisionFelCurves` is built in too, for the page's Dolby Vision profile 7
  * FEL switch (off by default, `AetherPlayer.options`): the engine's fold of a
  * FEL enhancement layer into the profile 8.1 curves is on by default with that
- * trait, so the app turns it off unless the switch is on. The other optional
- * components (Dolby Vision dual layer, still reshaping) stay off. XcodeGen can't set a package's traits, which is why this package exists.
+ * trait, so the app turns it off unless the switch is on. `DualLayerDolbyVision`
+ * is built in for the page's Dual-layer Dolby Vision switch (`preferDualLayerDolbyVision`).
+ * Still reshaping stays off. XcodeGen can't set a package's traits, which is why this package exists.
  */
 let package = Package(
     name: "AetherHost",
@@ -57,7 +58,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/mickey2266/AetherEngine", revision: "5494e53a2c1239c929cee6438167526553672eec",
-                 traits: ["TrueHDObjectAudio", "DTSXObjectAudio", "DolbyVisionFelCurves"]),
+                 traits: ["TrueHDObjectAudio", "DTSXObjectAudio", "DolbyVisionFelCurves", "DualLayerDolbyVision"]),
     ],
     targets: [
         .target(
