@@ -1,0 +1,123 @@
+diff --git a/packages/web/src/app/settings/audio.tsx b/packages/web/src/app/settings/audio.tsx
+index 21efbfa..f1f68c3 100644
+--- a/packages/web/src/app/settings/audio.tsx
++++ b/packages/web/src/app/settings/audio.tsx
+@@ -5,6 +5,7 @@ import { Switch } from '@aiostreams/ui/switch';
+ import { Slider } from '@aiostreams/ui/slider';
+ import { currentHost } from '@/lib/hosts';
+ import { useShellInfo, shellHost } from '@/lib/hosts/shell';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { useAudioDevices } from '@/lib/hosts/shell/desktop';
+ import { audioTypes, type AudioType } from '@/lib/playback/audio-tracks';
+ import {
+@@ -136,7 +137,9 @@ function OutputCard() {
+   const [ac3Encode, setAc3Encode] = useSetting(settings.audio.ac3Encode);
+   const info = useShellInfo();
+   const layer = useSettingsLayer();
+-  const passing = passthrough !== 'off';
++  // An Apple TV copies Dolby Digital (Plus) and decodes the rest, whatever is asked.
++  const tvos = appleTv();
++  const passing = !tvos && passthrough !== 'off';
+   return (
+     <SettingsCard name="output" title={t`Output`} holds="device">
+       {!android && !layer && <AudioDeviceSelect />}
+@@ -150,7 +153,7 @@ function OutputCard() {
+         value={audioChannels}
+         onValueChange={(v) => setAudioChannels(v as AudioChannels)}
+       />
+-      {android ? (
++      {tvos ? null : android ? (
+         <Select
+           label={t`Pass surround audio through`}
+           help={passthroughHelp(passthrough)}
+diff --git a/packages/web/src/app/settings/page.tsx b/packages/web/src/app/settings/page.tsx
+index eddd91d..2bebe9f 100644
+--- a/packages/web/src/app/settings/page.tsx
++++ b/packages/web/src/app/settings/page.tsx
+@@ -37,6 +37,7 @@ import { useDisclosure } from '@aiostreams/ui/hooks/disclosure';
+ import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
+ import { currentHost } from '@/lib/hosts';
+ import { shellHost } from '@/lib/hosts/shell';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { navigate, to } from '@/lib/paths';
+ import { pageOpening } from '@/lib/page-open';
+ import { canPlayWithWebGpu } from '@/lib/playback/player-choice';
+@@ -207,7 +208,8 @@ function sections(): Section[] {
+           },
+         ]
+       : []),
+-    ...(host.name === 'android-app'
++    // The Apple TV app has no updates, mpv or background play, and always offers picture in picture.
++    ...(host.name === 'android-app' && !appleTv()
+       ? [
+           {
+             id: 'android',
+diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
+index a094579..e4a0b1e 100644
+--- a/packages/web/src/app/settings/player.tsx
++++ b/packages/web/src/app/settings/player.tsx
+@@ -27,7 +27,7 @@ import {
+   removeMpvShader,
+   saveMpvConfig,
+ } from '@/lib/hosts/shell/android';
+-import { appBridge, type VideoOutput } from '@/lib/hosts/shell/bridge';
++import { appBridge, appleTv, type VideoOutput } from '@/lib/hosts/shell/bridge';
+ import {
+   CUSTOM_LINK,
+   LAUNCHED_PLAYERS,
+@@ -66,7 +66,8 @@ const builtIn = (player: string) =>
+ 
+ export function PlayerSection() {
+   const host = currentHost();
+-  const android = host.name === 'android-app';
++  // The Apple TV app has no mpv or background play, and always offers picture in picture.
++  const android = host.name === 'android-app' && !appleTv();
+   const [engine] = useSetting(settings.player.engine);
+   return (
+     <>
+@@ -265,7 +266,7 @@ function PlayerCard() {
+           onValueChange={(v) => setEngine(v as PlayerEngine)}
+         />
+       )}
+-      {currentHost().name === 'android-app' && own && (
++      {currentHost().name === 'android-app' && !appleTv() && own && (
+         <Select
+           label={t`Engine`}
+           help={engineHelp(engine)}
+@@ -416,7 +417,8 @@ function ControlsCard() {
+ function VideoCard() {
+   const host = currentHost();
+   const shell = !!shellHost();
+-  const android = host.name === 'android-app';
++  // The Apple TV app plays with neither engine, and tvOS matches the frame rate itself.
++  const android = host.name === 'android-app' && !appleTv();
+   const androidTv = android && !!host.tv;
+   const [player] = useSetting(settings.player.choice);
+   const [engine] = useSetting(settings.player.engine);
+diff --git a/packages/web/src/lib/hosts/shell/bridge.ts b/packages/web/src/lib/hosts/shell/bridge.ts
+index 4de40bf..c6b0bf4 100644
+--- a/packages/web/src/lib/hosts/shell/bridge.ts
++++ b/packages/web/src/lib/hosts/shell/bridge.ts
+@@ -238,6 +238,12 @@ interface ShellBridge {
+   gamepadButtons?: boolean;
+   /** The system's 12- or 24-hour clock, where the app can tell. */
+   hours24?: boolean;
++  /**
++   * The Apple TV app (AIOStreamsTVOS), which says it is the Android app on a TV but plays with
++   * AetherEngine: the settings for ExoPlayer and mpv, those tvOS decides itself, and the Android app
++   * section do nothing there.
++   */
++  appleTv?: boolean;
+   /** The device's name. */
+   device: string;
+   /** The app's own id for this device, where it keeps one. */
+@@ -256,6 +262,9 @@ export function appBridge(): ShellBridge | undefined {
+   return window.aiostreamsApp;
+ }
+ 
++/** The Apple TV app around the page (see `ShellBridge.appleTv`). */
++export const appleTv = () => !!window.aiostreamsApp?.appleTv;
++
+ /** A line for the app's log, which its problem reports show; the console's in a browser. */
+ export function appLog(level: 'info' | 'warn', message: string): void {
+   const bridge = appBridge();

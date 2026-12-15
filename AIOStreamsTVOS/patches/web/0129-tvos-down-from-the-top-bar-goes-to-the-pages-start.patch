@@ -1,0 +1,15 @@
+diff --git a/packages/web/src/components/shell/nav/top-tabs.tsx b/packages/web/src/components/shell/nav/top-tabs.tsx
+index 10ddd69..bbc7acd 100644
+--- a/packages/web/src/components/shell/nav/top-tabs.tsx
++++ b/packages/web/src/components/shell/nav/top-tabs.tsx
+@@ -283,6 +283,10 @@ export function TopTabs({
+       data-away={away || undefined}
+       data-nav-enter={ENTER_CURRENT}
+       data-nav-back="up"
++      // On a TV, Down goes to the page's start (`data-nav-start`), as Live TV's guide or channels and
++      // Activity's first entry, past the header's pickers and buttons, which Up reaches from there
++      // (AIOStreamsTVOS).
++      data-nav-down={tv ? 'start' : undefined}
+       onFocus={show}
+       className={cn(
+         'inset-x-0 top-0 z-40 transition-transform duration-200 ease-out will-change-transform',

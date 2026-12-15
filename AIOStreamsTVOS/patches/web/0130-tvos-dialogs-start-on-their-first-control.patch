@@ -1,0 +1,102 @@
+diff --git a/packages/web/src/features/playlists/playlists.tsx b/packages/web/src/features/playlists/playlists.tsx
+index 4d7d713..6cfea22 100644
+--- a/packages/web/src/features/playlists/playlists.tsx
++++ b/packages/web/src/features/playlists/playlists.tsx
+@@ -247,12 +247,18 @@ function NameForm({
+   action,
+   onSave,
+   onCancel,
++  start = false,
+ }: {
+   initial?: string;
+   placeholder: string;
+   action: string;
+   onSave(name: string): Promise<unknown> | void;
+   onCancel?: () => void;
++  /**
++   * Keys start on the name, with no playlist below to start on: the dialog held focus itself
++   * before, its ring round the whole sheet (AIOStreamsTVOS).
++   */
++  start?: boolean;
+ }) {
+   const [name, setName] = React.useState(initial);
+   const [saving, setSaving] = React.useState(false);
+@@ -280,6 +286,7 @@ function NameForm({
+       <div className="min-w-0 flex-1">
+         <TextInput
+           data-ui="playlist-name"
++          data-nav-start={start || undefined}
+           value={name}
+           onValueChange={setName}
+           placeholder={placeholder}
+@@ -334,6 +341,7 @@ function PlaylistIndex({
+           placeholder={t`New playlist`}
+           action={t`Create`}
+           onSave={(name) => edits.create(name, []).then(onOpen)}
++          start={!playlists.isLoading && !list.length}
+         />
+       </div>
+       {playlists.isLoading ? (
+@@ -893,6 +901,7 @@ function AddToPlaylist({
+                 )
+                 .then((id) => setDone({ id, name, fresh: true }))
+             }
++            start={!playlists.isLoading && !list.length}
+           />
+           <div
+             ref={box}
+diff --git a/packages/web/src/lib/input/dialog-start.ts b/packages/web/src/lib/input/dialog-start.ts
+index cdd57d6..5ea4701 100644
+--- a/packages/web/src/lib/input/dialog-start.ts
++++ b/packages/web/src/lib/input/dialog-start.ts
+@@ -8,9 +8,17 @@ export function focusDialog(e: Event): void {
+   (e.target as HTMLElement).focus();
+ }
+ 
++/** The longest a dialog waits to take focus as it opens, and for its start to be drawn (AIOStreamsTVOS). */
++const DIALOG_WAIT_MS = 1500;
++
+ /**
+  * Keys start on the `data-nav-start` in the dialog around `box` once `ready`,
+  * unless they have already moved on from the dialog itself.
++ *
++ * Looked for each frame until the dialog holds focus and its start is drawn (AIOStreamsTVOS): a
++ * single look on the next task came before a sheet whose list was already loaded, as Playlists',
++ * had taken focus, found focus still on what opened it and gave up, and the sheet then held focus
++ * itself, its ring round the whole sheet.
+  */
+ export function useDialogStart(
+   box: React.RefObject<HTMLElement | null>,
+@@ -18,16 +26,24 @@ export function useDialogStart(
+ ): void {
+   React.useEffect(() => {
+     if (!ready) return;
+-    // After the dialog takes focus as it opens.
+-    const timer = setTimeout(() => {
++    const until = performance.now() + DIALOG_WAIT_MS;
++    let frame = 0;
++    const look = () => {
+       const dialog = box.current?.closest<HTMLElement>('[role=dialog]');
+       const at = document.activeElement;
+-      if (!dialog || !usingKeys() || (at !== document.body && at !== dialog))
+-        return;
+-      const start = startOf(dialog);
+-      if (start) focusOn(start);
+-    });
+-    return () => clearTimeout(timer);
++      // Keys already moved on inside the dialog.
++      if (dialog && at && at !== dialog && dialog.contains(at)) return;
++      if (dialog && usingKeys() && (at === document.body || at === dialog)) {
++        // Its marked start, or where that can't take focus (an empty playlist's Play), the first
++        // thing in `box`, as a suggestion to add.
++        const start =
++          startOf(dialog) ?? (box.current ? firstOf(box.current) : null);
++        if (start) return focusOn(start);
++      }
++      if (performance.now() < until) frame = requestAnimationFrame(look);
++    };
++    frame = requestAnimationFrame(look);
++    return () => cancelAnimationFrame(frame);
+   }, [box, ready]);
+ }
+ 

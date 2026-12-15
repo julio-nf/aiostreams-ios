@@ -1,0 +1,13 @@
+diff --git a/packages/web/src/lib/jellyfin/client.ts b/packages/web/src/lib/jellyfin/client.ts
+index 03c7dde..edf77b8 100644
+--- a/packages/web/src/lib/jellyfin/client.ts
++++ b/packages/web/src/lib/jellyfin/client.ts
+@@ -29,6 +29,8 @@ function clientName(): string {
+     return 'AIOStreams Web';
+   }
+   if (shell.platform !== 'android') return 'AIOStreams Desktop';
++  // The Apple TV app says it is the Android app on a TV (see `ShellBridge.appleTv`), but is named as itself.
++  if ((shell as { appleTv?: boolean }).appleTv) return 'AIOStreams Apple TV';
+   return shell.tv ? 'AIOStreams Android TV' : 'AIOStreams Android';
+ }
+ 

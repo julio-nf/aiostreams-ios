@@ -1,0 +1,184 @@
+diff --git a/packages/web/src/app/item/_components/backdrop.tsx b/packages/web/src/app/item/_components/backdrop.tsx
+index 84cda6d..c2a7e9b 100644
+--- a/packages/web/src/app/item/_components/backdrop.tsx
++++ b/packages/web/src/app/item/_components/backdrop.tsx
+@@ -5,7 +5,11 @@ import { useTrailersOn } from '@/features/trailers/preview';
+ import { CachedImage } from '@/components/cached-image';
+ import { DrawnWash } from '@/components/drawn-wash';
+ import { currentHost } from '@/lib/hosts';
+-import { ArtStandIn, useAppBackdrop } from '@/lib/hosts/shell/app-backdrop';
++import {
++  ArtStandIn,
++  useAppBackdrop,
++  type AppShades,
++} from '@/lib/hosts/shell/app-backdrop';
+ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { usePageShown } from '@/lib/page-shown';
+ 
+@@ -17,6 +21,7 @@ export function Backdrop({
+   images,
+   poster,
+   trailer,
++  trailerShades,
+   video,
+   band,
+   onBare,
+@@ -25,6 +30,13 @@ export function Backdrop({
+   poster: string | null;
+   /** A trailer plays in its place, behind the whole page. */
+   trailer?: boolean;
++  /**
++   * The trailer's shades as the Apple TV app draws them: there, this one's go
++   * the moment the app's are up, and come back the moment the trailer goes,
++   * rather than both fading, which left the text over a lighter picture for a
++   * moment between them (AIOStreamsTVOS).
++   */
++  trailerShades?: AppShades;
+   video?: string;
+   /** As tall as Home's hero. */
+   band?: boolean;
+@@ -164,11 +176,13 @@ export function Backdrop({
+       data-band={band || undefined}
+       // Fades out at its edge, where some GPUs draw the art's last row past the shade.
+       className={cn(
+-        'pointer-events-none absolute inset-x-0 top-[calc(var(--top-bar,0px)*-1)] h-[calc(55vh+var(--top-bar,0px))] overflow-hidden transition-opacity duration-500 [mask-image:linear-gradient(to_top,transparent,black_2px)]',
++        'pointer-events-none absolute inset-x-0 top-[calc(var(--top-bar,0px)*-1)] h-[calc(55vh+var(--top-bar,0px))] overflow-hidden [mask-image:linear-gradient(to_top,transparent,black_2px)]',
++        !trailerShades?.drawn && 'transition-opacity duration-500',
+         band
+           ? 'landscape:h-[calc(min(85vh,var(--hero-height))+var(--top-bar,0px))] lg:h-[calc(min(85vh,var(--hero-height))+var(--top-bar,0px))]'
+           : 'landscape:h-[calc(85vh+var(--top-bar,0px))] lg:h-[calc(85vh+var(--top-bar,0px))]',
+-        trailer && 'opacity-0'
++        (trailerShades?.drawn ? trailerShades.showing : trailer) &&
++          'opacity-0'
+       )}
+     >
+       {wash && !moving ? (
+diff --git a/packages/web/src/app/item/_components/trailer.tsx b/packages/web/src/app/item/_components/trailer.tsx
+index 8cf26b9..e0ff668 100644
+--- a/packages/web/src/app/item/_components/trailer.tsx
++++ b/packages/web/src/app/item/_components/trailer.tsx
+@@ -50,7 +50,8 @@ export function useItemTrailer(item: BaseItemDto | undefined) {
+   const [spot, setSpot] = React.useState<HTMLDivElement | null>(null);
+   // The shades over the trailer, which the Apple TV app draws in the page's place (AIOStreamsTVOS).
+   const [shades, setShades] = React.useState<HTMLDivElement | null>(null);
+-  useAppShades(shades, shown && !full);
++  // Shown at once, so the backdrop's shades hand over to them without both being half faded (AIOStreamsTVOS).
++  const appShades = useAppShades(shades, shown && !full, { instant: true });
+   // Once over, it waits for the next visit.
+   const [over, setOver] = React.useState(false);
+   // The page goes inert under it, which drops focus.
+@@ -246,5 +247,13 @@ export function useItemTrailer(item: BaseItemDto | undefined) {
+       <div className="flex-1" />
+     </div>
+   );
+-  return { shown, context, preview, hint };
++  // Over the whole window the trailer has no shades, and the backdrop's stay away as before.
++  const shadesFor = React.useMemo(
++    () => ({
++      drawn: appShades.drawn,
++      showing: appShades.showing || (shown && full),
++    }),
++    [appShades.drawn, appShades.showing, shown, full]
++  );
++  return { shown, appShades: shadesFor, context, preview, hint };
+ }
+diff --git a/packages/web/src/app/item/page.tsx b/packages/web/src/app/item/page.tsx
+index afafc76..af55729 100644
+--- a/packages/web/src/app/item/page.tsx
++++ b/packages/web/src/app/item/page.tsx
+@@ -112,6 +112,7 @@ export function ItemPage({
+             : null
+         }
+         trailer={trailer.shown}
++        trailerShades={trailer.appShades}
+         video={video}
+         band={collection}
+         onBare={collection ? onBare : undefined}
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index 145f6b3..29f3f41 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -1513,10 +1513,24 @@ interface ShadeBox {
+  * gradient, another mask, a shadow) leaves the page drawing its own, as before. Read as the CSS changes
+  * (`watchStyles`) and sent when it differs.
+  */
+-export function useAppShades(box: HTMLElement | null, on: boolean) {
++export function useAppShades(
++  box: HTMLElement | null,
++  on: boolean,
++  opts: {
++    /**
++     * Shown and hidden at once rather than faded, for a page that hands its
++     * own shades over to these as soon as the app says they show (AIOStreamsTVOS).
++     */
++    instant?: boolean;
++  } = {}
++): AppShades {
+   const [owner] = React.useState(() => ++nextShades);
+   const shownNow = React.useRef(on);
+   shownNow.current = on;
++  const instant = React.useRef(!!opts.instant);
++  instant.current = !!opts.instant;
++  // What the app last said of the shades it was sent: whether it draws them, and whether that look showed them.
++  const [app, setApp] = React.useState({ drawn: false, shown: false });
+   const checkNow = React.useRef<(() => void) | null>(null);
+   React.useEffect(() => {
+     const shell = appBridge();
+@@ -1635,6 +1649,8 @@ export function useAppShades(box: HTMLElement | null, on: boolean) {
+     };
+     let id = 0;
+     let sent = '';
++    // Whether the look last sent, `id`'s, showed them.
++    let sentShown = false;
+     const check = () => {
+       const got = read();
+       const look = {
+@@ -1642,13 +1658,14 @@ export function useAppShades(box: HTMLElement | null, on: boolean) {
+         pageWidth: innerWidth,
+         scrolls: !fixed,
+         shown: shownNow.current ? 1 : 0,
+-        fade: got?.fade ?? 0,
++        fade: instant.current ? 0 : (got?.fade ?? 0),
+         boxes: got?.boxes ?? null,
+       };
+       const now = JSON.stringify(look);
+       if (now === sent) return;
+       sent = now;
+       if (!look.boxes) box.removeAttribute(SHADES);
++      sentShown = look.shown > 0;
+       shell.send({ type: 'tvos-shades', id: ++id, ...look });
+     };
+     checkNow.current = check;
+@@ -1664,6 +1681,7 @@ export function useAppShades(box: HTMLElement | null, on: boolean) {
+       if (message.drawn) {
+         if (!box.hasAttribute(SHADES)) box.setAttribute(SHADES, '');
+       } else box.removeAttribute(SHADES);
++      setApp({ drawn: !!message.drawn, shown: !!message.drawn && sentShown });
+     });
+     check();
+     const stopWatching = watchStyles(check);
+@@ -1673,10 +1691,24 @@ export function useAppShades(box: HTMLElement | null, on: boolean) {
+       unsubscribe();
+       box.removeAttribute(SHADES);
+       shell.send({ type: 'tvos-shades', owner, id: ++id, boxes: null });
++      setApp({ drawn: false, shown: false });
+     };
+   }, [box, owner]);
+   // Shown and hidden with the trailer, without reading the box again from scratch.
+   React.useEffect(() => {
+     checkNow.current?.();
+   }, [on]);
++  return {
++    drawn: app.drawn,
++    // Off at once as the trailer goes, before the app hides its shades, so what they stood over never shows bare.
++    showing: on && app.drawn && app.shown,
++  };
++}
++
++/** What `useAppShades` knows of the app's shades. */
++export interface AppShades {
++  /** The app draws them, in the page's place. */
++  drawn: boolean;
++  /** The app has them up, so what the page drew in their stead can go. */
++  showing: boolean;
+ }

@@ -1,0 +1,213 @@
+# Builds the app for Apple TV hardware, unsigned, and packs it as an .ipa.
+# Every run attaches it as an artifact (Actions, the run, Artifacts), and a v*
+# tag also publishes a release of its own.
+# The .ipa has to be signed with your own Apple ID before an Apple TV installs it.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      aiostreams_ref:
+        description: AIOStreams branch, tag or commit to take the web app from
+        default: 70fe060fa8fd84dda3947879b26f5303fef05244
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # AetherEngine supports Xcode 27 (Swift 6.4) only; GitHub's xcode-27 image is the one its own CI uses.
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The script WebKit runs before the page: one syntax error in it stops all of it, which left
+      # the page signed out, zoomed out and deaf to the remote (d22e6c8). Seconds, so it goes first.
+      - name: Check the bridge script compiles
+        run: node scripts/check-bridge.mjs
+
+      - name: Build the web app
+        env:
+          AIOSTREAMS_REF: ${{ inputs.aiostreams_ref || '70fe060fa8fd84dda3947879b26f5303fef05244' }}
+        run: |
+          corepack enable
+          bash scripts/fetch-web.sh
+
+      - name: Show the toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      # The torrent and usenet engine's Rust build (Engine/ and its crates), kept between runs.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            Engine/target
+            Engine/vendor
+          key: engine-${{ hashFiles('Engine/Cargo.toml', 'Engine/Cargo.lock', 'Engine/rust-toolchain.toml', 'Engine/src/**', 'Engine/patches/**', 'scripts/build-engine.sh') }}
+          restore-keys: engine-
+
+      # Before the project is generated: SwiftPM won't resolve Packages/AIOEngine without its
+      # xcframework. The Apple TV only; the simulator's slice is for local builds.
+      - name: Build the engine
+        env:
+          ENGINE_TARGETS: aarch64-apple-tvos
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          bash scripts/build-engine.sh
+
+      # The crates the engine built with, for Engine/Cargo.lock while it isn't committed or changes.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-cargo-lock
+          path: Engine/Cargo.lock
+          if-no-files-found: warn
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      # AetherEngine's and libass's packages (FFmpegBuild's frameworks are the bulk), kept between runs.
+      - uses: actions/cache@v4
+        with:
+          path: build/SourcePackages
+          key: spm-${{ hashFiles('Packages/AetherHost/Package.swift', 'Packages/AIOEngine/Package.swift', 'project.yml') }}
+
+      # CFBundleVersion is this workflow's run number, so every build is a newer one than the last,
+      # for the app and its Top Shelf extension alike: a setting given here applies to every target.
+      - name: Build for Apple TV
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          xcodebuild build \
+            -project AIOStreamsTV.xcodeproj \
+            -scheme AIOStreamsTV \
+            -configuration Release \
+            -destination 'generic/platform=tvOS' \
+            -derivedDataPath build \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Pack the .ipa
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          app="build/Build/Products/Release-appletvos/AIOStreams.app"
+          test -d "$app" || { echo "No app at $app"; ls -R build/Build/Products; exit 1; }
+          shelf="$app/PlugIns/AIOStreamsTopShelf.appex"
+          test -d "$shelf" || { echo "No Top Shelf extension at $shelf"; exit 1; }
+          # tvOS takes an install as an update only with a higher CFBundleVersion, the extension's matching the app's.
+          plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }
+          echo "App $(plist "$app" CFBundleShortVersionString) ($(plist "$app" CFBundleVersion)), Top Shelf $(plist "$shelf" CFBundleShortVersionString) ($(plist "$shelf" CFBundleVersion))"
+          test "$(plist "$app" CFBundleVersion)" = "$BUILD_NUMBER" \
+            || { echo "The app's CFBundleVersion isn't the run number $BUILD_NUMBER"; exit 1; }
+          test "$(plist "$shelf" CFBundleVersion)" = "$(plist "$app" CFBundleVersion)" \
+            && test "$(plist "$shelf" CFBundleShortVersionString)" = "$(plist "$app" CFBundleShortVersionString)" \
+            || { echo "The Top Shelf extension's version doesn't match the app's"; exit 1; }
+          # AetherEngine's FFmpeg is dynamic frameworks in the app; without them nothing plays.
+          ls "$app/Frameworks" | grep -q '^AetherLibavcodec.framework$' \
+            || { echo "No AetherLibavcodec.framework in $app/Frameworks"; ls -la "$app/Frameworks" || true; exit 1; }
+          # The prebuilt FFmpeg frameworks' Info.plists say MinimumOSVersion 26.0, though their binaries are
+          # built for tvOS 16.0. tvOS checks every bundle's MinimumOSVersion as it installs, so the app wouldn't
+          # install on tvOS 18 to 25 ("AetherLibdav1d.framework/AetherLibdav1d"). They take the app's own minimum.
+          min="$(plist "$app" MinimumOSVersion)"
+          for framework in "$app"/Frameworks/*.framework; do
+            /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion $min" "$framework/Info.plist" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string $min" "$framework/Info.plist"
+          done
+          # No bundle in the app may ask for a newer tvOS than the app does.
+          newer() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, ".")
+            for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+            exit 1 }'; }
+          for bundle in "$shelf" "$app"/Frameworks/*.framework; do
+            need="$(plist "$bundle" MinimumOSVersion)"
+            echo "$(basename "$bundle"): tvOS $need"
+            if newer "$need" "$min"; then echo "$(basename "$bundle") needs tvOS $need, newer than the app's $min"; exit 1; fi
+          done
+          # The prebuilt FFmpeg frameworks come out of SwiftPM read-only (r-xr-xr-x), and the zip keeps
+          # that. zsign, which many sideloaders sign with, opens each binary for writing to sign it in
+          # place, so as any user but root it failed on the first framework: "Can't parse BundleExecute
+          # file! .../AetherLibdav1d.framework/AetherLibdav1d". Everything in the app is writable by its owner.
+          chmod -R u+w "$app"
+          if [ -n "$(find "$app" ! -perm -u+w -print -quit)" ]; then
+            echo "Read-only files in the app:"; find "$app" ! -perm -u+w; exit 1
+          fi
+          # An ad-hoc signature carrying the App Group the app and its Top Shelf share,
+          # which sideloading tools read when they re-sign. Inside out: the frameworks
+          # and the extension first, as a bundle can't be signed around unsigned code.
+          for framework in "$app"/Frameworks/*; do
+            codesign --force --sign - --timestamp=none "$framework"
+          done
+          codesign --force --sign - --timestamp=none --entitlements TopShelf/TopShelf.entitlements "$shelf"
+          codesign --force --sign - --timestamp=none --entitlements App/AIOStreamsTV.entitlements "$app"
+          codesign -d --entitlements - "$app"
+          codesign -d --entitlements - "$shelf"
+          # Named for the app's version, as the release's tag is: aiostreams-v1.3.2.ipa.
+          ipa="aiostreams-v$(plist "$app" CFBundleShortVersionString).ipa"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && [ "$ipa" != "aiostreams-$GITHUB_REF_NAME.ipa" ]; then
+            echo "The tag $GITHUB_REF_NAME doesn't match the app's version ($ipa)"; exit 1
+          fi
+          rm -rf Payload aiostreams-*.ipa
+          mkdir Payload
+          cp -R "$app" Payload/
+          zip -qry "$ipa" Payload
+          ls -lh "$ipa"
+          echo "IPA=$ipa" >> "$GITHUB_ENV"
+
+      # The .ipa as it is, not zipped (archive: false, v7): a single file, which names the artifact.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.IPA }}
+          archive: false
+          if-no-files-found: error
+
+
+      # The release's notes are .github/release-notes/<tag>.md where the tag has one, so the release is
+      # published with them rather than having them pasted over the default afterwards.
+      - name: Publish the tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=".github/release-notes/$GITHUB_REF_NAME.md"
+          if [ -f "$notes" ]; then
+            gh release create "$GITHUB_REF_NAME" "$IPA" --title "$GITHUB_REF_NAME" --notes-file "$notes" --verify-tag
+          else
+            gh release create "$GITHUB_REF_NAME" "$IPA" \
+              --title "$GITHUB_REF_NAME" \
+              --notes "Unsigned build. Sign it with your own Apple ID to install, or add the AltStore-format source (https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/altstore/source.json) to an Apple TV sideloader that reads it." \
+              --verify-tag
+          fi
+
+      # The AltStore-format source, which SideStore and the Apple TV sideloaders read too, gets the
+      # release's version, size and link, committed to main. A push made with the workflow's own
+      # token starts no other run, so this doesn't build main again.
+      - name: Add the release to the AltStore source
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          git fetch --depth 1 origin main
+          git checkout -B main origin/main
+          python3 scripts/update-source.py "$GITHUB_REF_NAME" "$IPA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add altstore/source.json
+          git diff --cached --quiet || git commit -m "AltStore source: $GITHUB_REF_NAME"
+          git push origin main

@@ -1,0 +1,31 @@
+diff --git a/packages/web/src/app/history/page.tsx b/packages/web/src/app/history/page.tsx
+index 913913b..dc5a8a7 100644
+--- a/packages/web/src/app/history/page.tsx
++++ b/packages/web/src/app/history/page.tsx
+@@ -407,12 +407,20 @@ function DayTile({
+           />
+         </Anchor>
+         <div className="min-w-0 flex-1 space-y-0.5">
+-          <Anchor
+-            href={titleHref}
+-            className="block truncate font-semibold hover:underline"
+-          >
+-            {tile.show ? item.SeriesName || item.Name : item.Name}
+-          </Anchor>
++          {/* On a TV the poster is the one stop: its link goes where the title's would, and the
++              remote stopped on both (AIOStreamsTVOS). */}
++          {currentHost().tv ? (
++            <p className="truncate font-semibold">
++              {tile.show ? item.SeriesName || item.Name : item.Name}
++            </p>
++          ) : (
++            <Anchor
++              href={titleHref}
++              className="block truncate font-semibold hover:underline"
++            >
++              {tile.show ? item.SeriesName || item.Name : item.Name}
++            </Anchor>
++          )}
+           {names && (
+             <p className="truncate text-xs text-[--muted]">
+               {names.get(first.userId)}

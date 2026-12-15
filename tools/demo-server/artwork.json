@@ -1,0 +1,32 @@
+{
+  "_about": "Artwork for the demo catalogue, all public domain or Creative Commons, from Wikimedia Commons. fetch-artwork.py downloads, crops and credits it.",
+  "files": {
+    "sintel-poster": "File:Sintel poster.jpg",
+    "sintel-backdrop": "File:Durian - Sintel-wallpaper-sintel.jpg",
+    "bbb-poster": "File:Big buck bunny poster big.jpg",
+    "bbb-backdrop": "File:Big Buck Bunny thumbnail vlc.png",
+    "tos-poster": "File:Tos-poster.png",
+    "tos-backdrop": "File:Tears of Steel frame 01 2a.jpg",
+    "cosmos-poster": "File:CosmosLaundromatPoster.jpg",
+    "cosmos-backdrop": "File:CosmosLaundromatYouTubeThumbnail.jpg",
+    "notld-poster": "File:Night Of The Living Dead (1968) - Poster.jpg",
+    "notld-backdrop": "File:Zombies NightoftheLivingDead.jpg",
+    "charade-poster": "File:Charade (1963 poster).jpg",
+    "charade-backdrop": "File:Charade 1963 Audrey Hepburn and Cary Grant.jpg",
+    "friday-poster": "File:His Girl Friday (1940 poster).jpg",
+    "friday-backdrop": "File:His Girl Friday 3.jpg",
+    "general-poster": "File:Buster Keaton in The General; poster.jpg",
+    "general-backdrop": "File:Buster Keaton on the cow-catcher in The General.jpg",
+    "sherlock-poster": "File:Sherlock jr poster.jpg",
+    "sherlock-backdrop": "File:Silent film theater in Sherlock Jr., 1924, with Buster Keaton.png",
+    "nosferatu-poster": "File:Film Nosferatu (van F, SFA008003709.jpg",
+    "nosferatu-backdrop": "File:Nosferatu (1922) - Count Orlok Standing In A Wooden Doorway (Greyscale).png",
+    "caminandes-1": "File:Pablo Vazquez - Caminandes - Episode 1 - Llama Drama - Cover thumbnail.png",
+    "caminandes-2": "File:Blender Foundation - Caminandes - Episode 2 - Gran Dillama - Cover thumbnail.png",
+    "caminandes-3": "File:Blender Foundation - Caminandes - Episode 3 - Llamigos - Cover thumbnail.png",
+    "bonanza-poster": "File:Bonanza full cast 1962 larger.jpg",
+    "bonanza-backdrop": "File:Bonanza main cast 1959.JPG",
+    "caminandes-backdrop": "File:Blender Foundation - Caminandes - Episode 3 - Llamigos - Koro and Oti share more food to eat at night.png",
+    "caminandes-poster": "File:Blender Foundation - Caminandes - Episode 3 - Llamigos - Riding mine cart with Koro and Oti while carrying a red grape.png"
+  }
+}

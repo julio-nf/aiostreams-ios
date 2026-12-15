@@ -1,0 +1,55 @@
+diff --git a/packages/web/src/features/party/in-party.tsx b/packages/web/src/features/party/in-party.tsx
+index 5d66f3b8d..5b3be41c8 100644
+--- a/packages/web/src/features/party/in-party.tsx
++++ b/packages/web/src/features/party/in-party.tsx
+@@ -18,6 +18,7 @@ import { copyToClipboard } from '@aiostreams/ui/utils/clipboard';
+ import { formatLocale } from '@/lib/i18n';
+ import { currentHost } from '@/lib/hosts';
+ import { settings, useSetting } from '@/lib/settings';
++import { useDialogStart } from '@/lib/input';
+ import { rejoinPartyPlayback, usePartyAway } from '@/lib/party/follow';
+ import { formatCode, inviteLink } from '@/lib/party/invite';
+ import { partyItemTitle } from '@/lib/party/items';
+@@ -46,8 +47,15 @@ export function InParty({ state }: { state: PartyState }) {
+     // Each time the panel opens, not as people come and go.
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [open]);
++  /*
++   * Keys start on the open tab as the party comes up in the panel, as it does once Start a party
++   * or Join is pressed: that button goes with the panel's contents, and the panel then held focus
++   * itself, its ring round the whole sheet (AIOStreamsTVOS).
++   */
++  const box = React.useRef<HTMLDivElement>(null);
++  useDialogStart(box, open);
+   return (
+-    <div className="flex min-h-0 flex-1 flex-col">
++    <div ref={box} className="flex min-h-0 flex-1 flex-col">
+       {state.status !== 'live' && <Connection state={state} />}
+       <WatchAlong state={state} />
+       <Tabs
+@@ -60,7 +68,11 @@ export function InParty({ state }: { state: PartyState }) {
+         triggerClass="h-9 flex-1 gap-2 rounded-full border-0 data-[state=active]:bg-white/15 data-[state=active]:text-white hover:bg-white/5"
+       >
+         <TabsList data-ui="party-tabs">
+-          <TabsTrigger value="chat" data-name="chat">
++          <TabsTrigger
++            value="chat"
++            data-name="chat"
++            data-nav-start={tab === 'chat' || undefined}
++          >
+             <Trans>Chat</Trans>
+             {state.unread > 0 && tab !== 'chat' && (
+               <span
+@@ -71,7 +83,11 @@ export function InParty({ state }: { state: PartyState }) {
+               </span>
+             )}
+           </TabsTrigger>
+-          <TabsTrigger value="party" data-name="party">
++          <TabsTrigger
++            value="party"
++            data-name="party"
++            data-nav-start={tab === 'party' || undefined}
++          >
+             <Trans>People and invite</Trans>
+           </TabsTrigger>
+         </TabsList>

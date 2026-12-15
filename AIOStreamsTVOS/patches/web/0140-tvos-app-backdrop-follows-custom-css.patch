@@ -1,0 +1,418 @@
+diff --git a/packages/web/src/app/item/_components/backdrop.tsx b/packages/web/src/app/item/_components/backdrop.tsx
+index cef692403..84cda6d64 100644
+--- a/packages/web/src/app/item/_components/backdrop.tsx
++++ b/packages/web/src/app/item/_components/backdrop.tsx
+@@ -5,7 +5,7 @@ import { useTrailersOn } from '@/features/trailers/preview';
+ import { CachedImage } from '@/components/cached-image';
+ import { DrawnWash } from '@/components/drawn-wash';
+ import { currentHost } from '@/lib/hosts';
+-import { useAppBackdrop } from '@/lib/hosts/shell/app-backdrop';
++import { ArtStandIn, useAppBackdrop } from '@/lib/hosts/shell/app-backdrop';
+ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { usePageShown } from '@/lib/page-shown';
+ 
+@@ -75,7 +75,10 @@ export function Backdrop({
+       key,
+       count: (f.key === key ? f.count : 0) + 1,
+     }));
+-  const image = !copy && !wash ? null : src && wash && currentHost().tv ? (
++  // While the app draws it, an empty box in its place, for custom CSS on it (`ArtStandIn`).
++  const image = !copy && !wash ? (
++    src && <ArtStandIn ui="item-backdrop-image" />
++  ) : src && wash && currentHost().tv ? (
+     // A CSS blur is drawn again on each frame the page scrolls, which a TV can't keep up with.
+     <DrawnWash
+       key={src}
+diff --git a/packages/web/src/components/media/hero.tsx b/packages/web/src/components/media/hero.tsx
+index 0802ddcb0..30440d14f 100644
+--- a/packages/web/src/components/media/hero.tsx
++++ b/packages/web/src/components/media/hero.tsx
+@@ -13,6 +13,7 @@ import { settings, useSetting } from '@/lib/settings';
+ import { currentHost } from '@/lib/hosts';
+ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import {
++  ArtStandIn,
+   CORNER_FADE,
+   useAppBackdrop,
+ } from '@/lib/hosts/shell/app-backdrop';
+@@ -872,8 +873,10 @@ export function Hero({
+               className={cn(slideClass(role), role && 'z-[1]')}
+             >
+               <BackdropFrame className="max-w-[calc(26rem*2.6)] sm:max-w-[calc(30rem*2.6)] lg:max-w-[calc(var(--hero-height)*2.6)]">
+-                {copy && (
++                {copy ? (
+                   <Backdrops current={backdropSrc(client, item)} fade={!role} />
++                ) : (
++                  <ArtStandIn ui="hero-backdrop" />
+                 )}
+               </BackdropFrame>
+             </div>
+@@ -1000,7 +1003,11 @@ function FollowBackdrop({
+           )}
+         >
+           <div className="absolute inset-0 [mask-image:linear-gradient(to_bottom,black_45%,rgb(0_0_0/0.4)_75%,transparent)]">
+-            {copy && <Backdrops current={src} />}
++            {copy ? (
++              <Backdrops current={src} />
++            ) : (
++              <ArtStandIn ui="hero-backdrop" />
++            )}
+           </div>
+         </div>
+       </>
+@@ -1013,7 +1020,11 @@ function FollowBackdrop({
+       {box}
+       <div ref={art} data-ui="hero-art" className="absolute inset-0">
+         <BackdropFrame className={cn('max-w-[calc(100vh*2.6)]', fade)}>
+-          {copy && <Backdrops current={src} />}
++          {copy ? (
++            <Backdrops current={src} />
++          ) : (
++            <ArtStandIn ui="hero-backdrop" />
++          )}
+         </BackdropFrame>
+       </div>
+       <Shade />
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index d4f41f0b4..42c0ccf7a 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -95,6 +95,246 @@ const frameFadeOf = (target: HTMLElement) =>
+       (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16)
+     : 0;
+ 
++/** The four corners' radii, in the page's pixels. */
++interface Corners {
++  tl: number;
++  tr: number;
++  br: number;
++  bl: number;
++}
++
++/** Where along one side: a percentage of the room left, and the page's pixels. */
++interface Place {
++  pct: number;
++  px: number;
++}
++
++/** One of CSS's filters the app can draw the picture through, by its name and amount. */
++interface Filter {
++  name: string;
++  value: number;
++}
++
++/**
++ * How custom CSS shows the art: faded or hidden (`opacity`), its box's corners, and how the picture
++ * sits in its box (`object-fit`, `object-position`), a still `transform` about its origin (CSS's 2D
++ * matrix), and its `filter`s.
++ */
++interface Look {
++  opacity: number;
++  corners: Corners;
++  fit: string;
++  position: { x: Place; y: Place };
++  transform: number[] | null;
++  origin: { x: number; y: number };
++  filters: Filter[];
++}
++
++/** As upstream draws the picture: `object-cover object-top`, untransformed and unfiltered. */
++const PLAIN_PLACING: Omit<Look, 'opacity' | 'corners'> = {
++  fit: 'cover',
++  position: { x: { pct: 50, px: 0 }, y: { pct: 0, px: 0 } },
++  transform: null,
++  origin: { x: 0, y: 0 },
++  filters: [],
++};
++
++const PLAIN_LOOK: Look = {
++  opacity: 1,
++  corners: { tl: 0, tr: 0, br: 0, bl: 0 },
++  ...PLAIN_PLACING,
++};
++
++/** `50%`, `12px` or `calc(50% - 12px)`, as WebKit computes a position. */
++function placeOf(text: string | undefined, plain: Place): Place {
++  const value = (text ?? '').trim();
++  let m = /^(-?[\d.]+)%$/.exec(value);
++  if (m) return { pct: Number(m[1]), px: 0 };
++  m = /^(-?[\d.]+)px$/.exec(value);
++  if (m) return { pct: 0, px: Number(m[1]) };
++  m = /^calc\((-?[\d.]+)%\s*([+-])\s*(-?[\d.]+)px\)$/.exec(value);
++  if (m) return { pct: Number(m[1]), px: Number(m[3]) * (m[2] === '-' ? -1 : 1) };
++  return plain;
++}
++
++/** The filters the app can draw, in their order; `opacity()` is folded into the art's opacity. */
++function filtersOf(text: string): { filters: Filter[]; opacity: number } {
++  const filters: Filter[] = [];
++  let opacity = 1;
++  if (!text || text === 'none') return { filters, opacity };
++  // Each `name(…)`, its brackets counted, as `drop-shadow()` holds a colour's.
++  const parts: { name: string; arg: string }[] = [];
++  let depth = 0;
++  let start = 0;
++  let head = '';
++  for (let i = 0; i < text.length; i++) {
++    const c = text[i];
++    if (c === '(') {
++      if (depth === 0) {
++        head = text.slice(start, i).trim();
++        start = i + 1;
++      }
++      depth++;
++    } else if (c === ')' && --depth === 0) {
++      parts.push({ name: head, arg: text.slice(start, i).trim() });
++      start = i + 1;
++    }
++  }
++  const amount = (arg: string) => {
++    const n = parseFloat(arg);
++    return arg.endsWith('%') ? n / 100 : n;
++  };
++  for (const { name, arg } of parts) {
++    if (name === 'opacity') opacity *= Math.min(Math.max(amount(arg), 0), 1);
++    else if (name === 'blur') filters.push({ name, value: parseFloat(arg) || 0 });
++    else if (name === 'hue-rotate') {
++      const m = /^(-?[\d.]+)(deg|turn|rad|grad)?$/.exec(arg);
++      const per = { deg: 1, turn: 360, rad: 180 / Math.PI, grad: 0.9 };
++      if (m) filters.push({ name, value: Number(m[1]) * per[(m[2] ?? 'deg') as keyof typeof per] });
++    } else if (
++      ['brightness', 'contrast', 'saturate', 'grayscale', 'sepia', 'invert'].includes(name)
++    ) {
++      const value = amount(arg);
++      if (Number.isFinite(value)) filters.push({ name, value });
++    }
++  }
++  return { filters, opacity };
++}
++
++/**
++ * How the picture's stand-in places and draws it: `object-fit`, `object-position`, `filter`, and its
++ * `transform` (CSS's 2D matrix and its origin), as its own rules have them, read while a theme's
++ * animations on it are stopped (`lookOf`): a slow zoom or a pulse isn't followed, as it's read only now
++ * and then and would jump.
++ */
++function placingOf(picture: HTMLElement | null): Omit<Look, 'opacity' | 'corners'> & { opacity: number } {
++  if (!picture) return { ...PLAIN_PLACING, opacity: 1 };
++  const style = getComputedStyle(picture);
++  const { filters, opacity } = filtersOf(style.filter);
++  const [x, y] = style.objectPosition.split(/\s+(?![^(]*\))/);
++  const matrix = /^matrix\(([^)]*)\)$/.exec(style.transform);
++  const transform = matrix
++    ? matrix[1].split(',').map((n) => Number(n.trim()))
++    : null;
++  const [ox, oy] = style.transformOrigin.split(/\s+/).map((n) => parseFloat(n) || 0);
++  return {
++    fit: style.objectFit || 'cover',
++    position: {
++      x: placeOf(x, PLAIN_PLACING.position.x),
++      y: placeOf(y, PLAIN_PLACING.position.y),
++    },
++    transform:
++      transform?.length === 6 && transform.every(Number.isFinite) ? transform : null,
++    origin: { x: ox ?? 0, y: oy ?? 0 },
++    filters,
++    opacity,
++  };
++}
++
++/** A corner's radius: a length, or a percentage of the box's shorter side. */
++function cornerOf(value: string, rect: DOMRect): number {
++  const radius = parseFloat(value);
++  if (!(radius > 0)) return 0;
++  return value.trim().endsWith('%')
++    ? (radius / 100) * Math.min(rect.width, rect.height)
++    : radius;
++}
++
++function cornersOf(el: HTMLElement): Corners {
++  const style = getComputedStyle(el);
++  const rect = el.getBoundingClientRect();
++  return {
++    tl: cornerOf(style.borderTopLeftRadius, rect),
++    tr: cornerOf(style.borderTopRightRadius, rect),
++    br: cornerOf(style.borderBottomRightRadius, rect),
++    bl: cornerOf(style.borderBottomLeftRadius, rect),
++  };
++}
++
++const rounded = (c: Corners) => c.tl > 0 || c.tr > 0 || c.br > 0 || c.bl > 0;
++
++/** On the empty box in the picture's place while the app draws it (`ArtStandIn`). */
++const STAND_IN = 'data-app-stand-in';
++
++/**
++ * In the picture's place while the app draws it, as the page loads none of its own: an empty box with
++ * the picture's `data-ui` and layout, so custom CSS written for the picture (`hero-backdrop`,
++ * `item-backdrop-image`) has something to style, which the app follows (`lookOf`). BridgeScript
++ * leaves it shown, as it draws nothing (AIOStreamsTVOS).
++ */
++export function ArtStandIn({ ui }: { ui: string }) {
++  const props = {
++    'aria-hidden': true,
++    'data-ui': ui,
++    [STAND_IN]: '',
++    // eslint-disable-next-line lingui/no-unlocalized-strings -- CSS classes
++    className: 'absolute inset-0 h-full w-full object-cover object-top',
++  };
++  return React.createElement('div', props);
++}
++
++/**
++ * An animation the read waits out: the page's own fades of these boxes (a slide coming round, the art
++ * giving way to a trailer), which end. One that never does, as a theme's slow zoom or pulse, would
++ * keep it waiting for good, so it's read through those.
++ */
++const settling = (animation: Animation) =>
++  animation.playState === 'running' &&
++  animation.effect?.getTiming().iterations !== Infinity;
++
++/** One that never ends, as a theme's pulse. */
++const endless = (animation: Animation) =>
++  animation.playState === 'running' &&
++  animation.effect?.getTiming().iterations === Infinity;
++
++/** On the picture's stand-in for the moment it's read, which stops a theme's animations on it (BridgeScript). */
++const READING = 'data-tvos-reading';
++
++/**
++ * How custom CSS shows the art, for the app's to follow, as the page draws no copy of its own
++ * (AIOStreamsTVOS): the picture's stand-in (`ArtStandIn`), its frame and each box up to the art's own
++ * hidden (`display`, `visibility`) or faded (`opacity`, multiplied), and the corners the picture
++ * rounds, else the art's box, else its frame; and how the stand-in places, turns and filters the
++ * picture (`placingOf`). Null while any of them animates to an end (`settling`), which the app makes
++ * itself: it's read once they've settled. Without custom CSS the art shows whole with square corners,
++ * covering its box from the top, as before.
++ */
++function lookOf(target: HTMLElement, art: HTMLElement): Look | null {
++  const picture = target.querySelector<HTMLElement>(`[${STAND_IN}]`);
++  // The stand-in's own values, with no animation or transition of a theme's moving them (BridgeScript
++  // stops them while this is set): read at a random point of a pulse, its filters or opacity changed
++  // at each read, and the app made the picture again each time. It draws nothing, so its animations
++  // starting over as this goes are unseen.
++  picture?.setAttribute(READING, '');
++  try {
++    let opacity = 1;
++    for (
++      let el: HTMLElement | null = picture ?? target;
++      el;
++      el = el === art ? null : el.parentElement
++    ) {
++      const animations = el.getAnimations();
++      if (animations.some(settling)) return null;
++      const style = getComputedStyle(el);
++      if (style.display === 'none' || style.visibility === 'hidden') opacity = 0;
++      // A box the page draws, which a theme animates for good: not followed, as it's read only now and
++      // then, and the app's art would jump between the values it happened on.
++      else if (!animations.some(endless)) opacity *= Number(style.opacity) || 0;
++    }
++    const placing = placingOf(picture);
++    opacity *= placing.opacity;
++    const own = picture && cornersOf(picture);
++    const box = cornersOf(art);
++    const corners =
++      own && rounded(own) ? own : rounded(box) ? box : cornersOf(target);
++    return { ...placing, opacity, corners };
++  } finally {
++    picture?.removeAttribute(READING);
++  }
++}
++
++const sameLook = (a: Look, b: Look) => JSON.stringify(a) === JSON.stringify(b);
++
+ /**
+  * On an Apple TV, has the app draw `src` where `art`'s `frame` lies, within
+  * `art`, while `on`. Its edges fade out over `fade`, or with the artwork
+@@ -163,6 +403,8 @@ export function useAppBackdrop(
+     /** Counted among the backdrops the app draws, which hides the page's copies. */
+     let holding = false;
+     let frame = 0;
++    /** How custom CSS shows the art, as last read once settled (`lookOf`). */
++    let look: Look = PLAIN_LOOK;
+     const hold = (on: boolean) => {
+       if (on === holding) return;
+       holding = on;
+@@ -212,6 +454,10 @@ export function useAppBackdrop(
+       asked = next;
+       const scale = window.visualViewport?.scale || 1;
+       const fade = edgesNow();
++      // Read only while no trailer plays in the art's place: the page fades the art's frame off for it
++      // itself, which the app does on its own (`hidden`).
++      const box = art.current;
++      if (box && !options.current.hidden) look = lookOf(at.target, box) ?? look;
+       send({
+         src: next,
+         frame: scaled(at.box, scale),
+@@ -220,6 +466,30 @@ export function useAppBackdrop(
+         // Where the page was scrolled to as it measured, which the app follows the scroll from.
+         scrollY: (document.scrollingElement?.scrollTop ?? 0) * scale,
+         quick: !drawn,
++        // Custom CSS hiding or fading the art, and rounding its box (`lookOf`).
++        opacity: look.opacity,
++        corners: {
++          tl: look.corners.tl * scale,
++          tr: look.corners.tr * scale,
++          br: look.corners.br * scale,
++          bl: look.corners.bl * scale,
++        },
++        // And placing, turning or filtering the picture in it (`placingOf`), lengths scaled as the
++        // frame is.
++        fit: look.fit,
++        position: {
++          x: { pct: look.position.x.pct, px: look.position.x.px * scale },
++          y: { pct: look.position.y.pct, px: look.position.y.px * scale },
++        },
++        transform: look.transform && [
++          ...look.transform.slice(0, 4),
++          look.transform[4] * scale,
++          look.transform[5] * scale,
++        ],
++        origin: { x: look.origin.x * scale, y: look.origin.y * scale },
++        filters: look.filters.map((f) =>
++          f.name === 'blur' ? { ...f, value: f.value * scale } : f
++        ),
+         // No copy of the page's shows over it: the app fades it in from nothing itself.
+         noCopy: true,
+         ...(fade && {
+@@ -285,6 +555,16 @@ export function useAppBackdrop(
+       passive: true,
+     });
+     addEventListener('resize', later);
++    // A theme's CSS can come or change at any time: read each second, and sent when it differs.
++    const poll = window.setInterval(() => {
++      const el = art.current;
++      const target = el?.querySelector<HTMLElement>(
++        options.current.frameSelector
++      );
++      if (!el || !target || options.current.hidden) return;
++      const now = lookOf(target, el);
++      if (now && !sameLook(now, look)) show();
++    }, 1000);
+     // The second frame's callback runs once the first, with the page and its shades, is drawn.
+     firstFrame = requestAnimationFrame(() => {
+       firstFrame = requestAnimationFrame(() => {
+@@ -302,6 +582,7 @@ export function useAppBackdrop(
+       washes.disconnect();
+       document.removeEventListener('scroll', scrolled, { capture: true });
+       removeEventListener('resize', later);
++      clearInterval(poll);
+       unsubscribe();
+       hold(false);
+       // Already put away where the layout effect's cleanup ran first, as it does.
+diff --git a/packages/web/src/lib/page-open.ts b/packages/web/src/lib/page-open.ts
+index ee4216f43..042d0e3a2 100644
+--- a/packages/web/src/lib/page-open.ts
++++ b/packages/web/src/lib/page-open.ts
+@@ -43,7 +43,10 @@ const opened = (before: Element | null, title: boolean) =>
+     // Not by frame: none are drawn until the update finishes.
+     const check = () => {
+       const page = document.querySelector('main [data-page]:not([inert])');
+-      const art = onPage("[data-ui='item-backdrop-image']");
++      // Not the empty box in its place while the Apple TV app draws it, which shows from the start.
++      const art = onPage(
++        "[data-ui='item-backdrop-image']:not([data-app-stand-in])"
++      );
+       const shown =
+         page !== before &&
+         (!title || (art && getComputedStyle(art).opacity !== '0'));

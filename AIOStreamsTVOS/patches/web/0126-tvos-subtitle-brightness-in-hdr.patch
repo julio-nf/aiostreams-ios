@@ -1,0 +1,13 @@
+diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
+index 89081ed..8018be8 100644
+--- a/packages/web/src/lib/hosts/shell/player.ts
++++ b/packages/web/src/lib/hosts/shell/player.ts
+@@ -615,6 +615,8 @@ export function playerSettings() {
+       upscalingFullHD: video.upscalingFullHD.read(),
+       // Live channels upscaled, from the next one tuned to.
+       upscalingLive: video.upscalingLive.read(),
++      // Subtitles drawn this bright, in percent, while an HDR or Dolby Vision video plays.
++      hdrSubtitleBrightness: settings.subtitle.hdrBrightness.read(),
+     }),
+     ...(android
+       ? {

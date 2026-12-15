@@ -1,0 +1,197 @@
+{
+  "name": "AIOStreams for Apple TV",
+  "identifier": "io.github.mickey2266.aiostreams-tvos",
+  "subtitle": "The AIOStreams web app on tvOS, playing through AetherEngine.",
+  "description": "Unofficial and experimental. The IPA is unsigned: an Apple TV sideloader signs it with your own Apple ID or developer certificate before installing it. AltStore and SideStore read this source, but neither installs to an Apple TV itself; a tvOS sideloader that reads the AltStore source format does.",
+  "iconURL": "https://raw.githubusercontent.com/mickey2266/AIOStreamsTVOS/main/altstore/icon.png",
+  "website": "https://github.com/mickey2266/AIOStreamsTVOS",
+  "tintColor": "#1C1C1E",
+  "featuredApps": [
+    "io.github.aiostreams.tvos"
+  ],
+  "apps": [
+    {
+      "name": "AIOStreams",
+      "bundleIdentifier": "io.github.aiostreams.tvos",
+      "developerName": "mickey2266",
+      "subtitle": "AIOStreams and Jellyfin on Apple TV.",
+      "localizedDescription": "The AIOStreams web app's standalone build, which signs in to any Jellyfin server, on tvOS. It plays through AetherEngine, so tvOS does what it does for its own apps: Match Content's HDR10, HLG and Dolby Vision modes, and Dolby Atmos. Unofficial and experimental; it uses private tvOS APIs, so it can't go on the App Store.",
+      "iconURL": "https://raw.githubusercontent.com/mickey2266/AIOStreamsTVOS/main/altstore/icon.png",
+      "tintColor": "#1C1C1E",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "1.4.3",
+          "buildVersion": "474",
+          "date": "2026-12-10",
+          "localizedDescription": "AIOStreams for Apple TV 1.4.3. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.4.3",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.4.3/aiostreams-v1.4.3.ipa",
+          "size": 25557361,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.4.2",
+          "buildVersion": "451",
+          "date": "2026-12-09",
+          "localizedDescription": "AIOStreams for Apple TV 1.4.2. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.4.2",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.4.2/aiostreams-v1.4.2.ipa",
+          "size": 25420267,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.4.1",
+          "buildVersion": "434",
+          "date": "2026-12-07",
+          "localizedDescription": "AIOStreams for Apple TV 1.4.1. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.4.1",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.4.1/aiostreams-v1.4.1.ipa",
+          "size": 25325678,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.4.0",
+          "buildVersion": "429",
+          "date": "2026-12-06",
+          "localizedDescription": "AIOStreams for Apple TV 1.4.0. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.4.0",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.4.0/aiostreams-v1.4.0.ipa",
+          "size": 24673908,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.3.8",
+          "buildVersion": "398",
+          "date": "2026-11-30",
+          "localizedDescription": "AIOStreams for Apple TV 1.3.8. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.3.8",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.3.8/aiostreams-v1.3.8.ipa",
+          "size": 21255169,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.3.7",
+          "buildVersion": "383",
+          "date": "2026-11-24",
+          "localizedDescription": "AIOStreams for Apple TV 1.3.7. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.3.7",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.3.7/aiostreams-v1.3.7.ipa",
+          "size": 21104693,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.3.6",
+          "buildVersion": "376",
+          "date": "2026-11-23",
+          "localizedDescription": "AIOStreams for Apple TV 1.3.6. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.3.6",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.3.6/aiostreams-v1.3.6.ipa",
+          "size": 21003629,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.3.5",
+          "buildVersion": "365",
+          "date": "2026-11-21",
+          "localizedDescription": "AIOStreams for Apple TV 1.3.5. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.3.5",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.3.5/aiostreams-v1.3.5.ipa",
+          "size": 20970602,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.3.4",
+          "buildVersion": "355",
+          "date": "2026-11-20",
+          "localizedDescription": "AIOStreams for Apple TV 1.3.4. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.3.4",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.3.4/aiostreams-v1.3.4.ipa",
+          "size": 20764436,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.3.3",
+          "buildVersion": "348",
+          "date": "2026-11-19",
+          "localizedDescription": "AIOStreams for Apple TV 1.3.3. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.3.3",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.3.3/aiostreams-v1.3.3.ipa",
+          "size": 20762693,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.3.2",
+          "buildVersion": "338",
+          "date": "2026-11-17",
+          "localizedDescription": "AIOStreams for Apple TV 1.3.2. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.3.2",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.3.2/AIOStreams.ipa",
+          "size": 20711173,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.3.1",
+          "buildVersion": "321",
+          "date": "2026-11-16",
+          "localizedDescription": "AIOStreams for Apple TV 1.3.1. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.3.1",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.3.1/AIOStreams.ipa",
+          "size": 20578751,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.3.0",
+          "buildVersion": "319",
+          "date": "2026-11-15",
+          "localizedDescription": "AIOStreams for Apple TV 1.3.0. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.3.0",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.3.0/AIOStreams.ipa",
+          "size": 20445145,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.2.0",
+          "buildVersion": "240",
+          "date": "2026-11-12",
+          "localizedDescription": "AIOStreams for Apple TV 1.2.0. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.2.0",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.2.0/AIOStreams.ipa",
+          "size": 19884500,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.1.3",
+          "buildVersion": "213",
+          "date": "2026-11-10",
+          "localizedDescription": "AIOStreams for Apple TV 1.1.3. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.1.3",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.1.3/AIOStreams.ipa",
+          "size": 14130579,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.1.2",
+          "buildVersion": "172",
+          "date": "2026-11-08",
+          "localizedDescription": "AIOStreams for Apple TV 1.1.2. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.1.2",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.1.2/AIOStreams.ipa",
+          "size": 13732308,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.1.1",
+          "buildVersion": "146",
+          "date": "2026-11-07",
+          "localizedDescription": "AIOStreams for Apple TV 1.1.1. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.1.1",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.1.1/AIOStreams.ipa",
+          "size": 13713152,
+          "minOSVersion": "18.0"
+        },
+        {
+          "version": "1.0.0",
+          "buildVersion": "1",
+          "date": "2026-11-05",
+          "localizedDescription": "AIOStreams for Apple TV 1.0.0. Release notes: https://github.com/mickey2266/AIOStreamsTVOS/releases/tag/v1.0.0",
+          "downloadURL": "https://github.com/mickey2266/AIOStreamsTVOS/releases/download/v1.0.0/AIOStreams.ipa",
+          "size": 13666152,
+          "minOSVersion": "18.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "AIOStreams connects to media servers on your local network."
+        }
+      }
+    }
+  ],
+  "news": []
+}

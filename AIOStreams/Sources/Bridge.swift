@@ -38,12 +38,22 @@ final class Bridge: NSObject {
             connected = true
             return
         }
+        // Streams of torrents and usenet releases, which the engine answers itself.
+        if EngineHost.available, EngineHost.handles(type) {
+            EngineHost.shared.receive(text)
+            return
+        }
         onMessage(type, json)
     }
 
     func send(_ message: [String: Any]) {
         guard let webView, let json = JSON.encode(message) else { return }
         webView.evaluateJavaScript("window.__aiostreamsAppReceive && window.__aiostreamsAppReceive(\(json));")
+    }
+
+    /// A message that is already JSON, such as the engine's.
+    func send(json: String) {
+        webView?.evaluateJavaScript("window.__aiostreamsAppReceive && window.__aiostreamsAppReceive(\(json));")
     }
 
     private static func literal(_ value: String) -> String {
@@ -82,6 +92,11 @@ final class Bridge: NSObject {
             miniPlayer: true,
             // Picture in Picture, which shows the player's button for it.
             pip: true,
+            // Torrents and usenet releases, streamed by AIOStreams' engine inside the app.
+            torrents: \(EngineHost.available ? "true" : "false"),
+            usenet: \(EngineHost.available ? "true" : "false"),
+            // The bottom bar drawn as the system's Liquid glass, where that's the chosen glass (iOS 26).
+            nativeBar: \(NativeBar.available ? "true" : "false"),
             hours24: \(Self.uses24HourClock ? "true" : "false"),
             device: \(literal(AppInfo.deviceName)),
             deviceId: \(literal(AppInfo.deviceId)),

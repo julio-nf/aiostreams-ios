@@ -84,8 +84,8 @@ enum AppLog {
 /// A newer release of the app, from the GitHub releases its IPAs are published to; sideloaded
 /// copies don't update themselves, so the app says when there's one.
 enum UpdateCheck {
-    static let page = URL(string: "https://github.com/wizaarddlabs/aiostreams-ios/releases/latest")!
-    private static let api = URL(string: "https://api.github.com/repos/wizaarddlabs/aiostreams-ios/releases/latest")!
+    static let page = URL(string: "https://github.com/wizaarddlabs/aiostreams-applebuilds/releases/latest")!
+    private static let api = URL(string: "https://api.github.com/repos/wizaarddlabs/aiostreams-applebuilds/releases/latest")!
 
     /// The latest release's version, where it's newer than this copy.
     static func newer() async -> String? {
@@ -133,7 +133,7 @@ enum AppInfo {
 
     /// What the app ships besides the page, in the page's own list's shape.
     static var licenses: [String: Any] {
-        let lgpl = "GNU Lesser General Public License v3.0, with the AetherEngine App Store / DRM exception. https://github.com/superuser404notfound/AetherEngine/blob/\(AetherEngine.version)/LICENSE"
+        let lgpl = "GNU Lesser General Public License v3.0, with the AetherEngine App Store / DRM exception. https://github.com/mickey2266/AetherEngine/blob/5494e53a2c1239c929cee6438167526553672eec/LICENSE"
         let ffmpeg = "GNU Lesser General Public License v2.1 or later. Built by FFmpegBuild, whose LICENSES folder lists every component: https://github.com/superuser404notfound/FFmpegBuild/tree/main/LICENSES"
         let mit = { (holder: String) in """
         MIT License
@@ -151,7 +151,7 @@ enum AppInfo {
             "texts": [lgpl, ffmpeg, mit("quietvoid and contributors"), mit("2019-2021 bloc97\nAll rights reserved.")],
             "libraries": [
                 ["name": "AetherEngine", "version": AetherEngine.version, "licence": "LGPL-3.0-only",
-                 "url": "https://github.com/superuser404notfound/AetherEngine", "texts": [0]],
+                 "url": "https://github.com/mickey2266/AetherEngine", "texts": [0]],
                 ["name": "FFmpeg", "licence": "LGPL-2.1-or-later", "url": "https://ffmpeg.org", "texts": [1]],
                 ["name": "libdovi", "licence": "MIT", "url": "https://github.com/quietvoid/dovi_tool", "texts": [2]],
                 // The line-art scaler's kernels, compiled into the engine whether or not it runs.

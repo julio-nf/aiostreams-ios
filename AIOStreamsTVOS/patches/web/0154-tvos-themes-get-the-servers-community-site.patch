@@ -1,0 +1,114 @@
+diff --git a/packages/web/src/app.tsx b/packages/web/src/app.tsx
+index 041c46d..821a576 100644
+--- a/packages/web/src/app.tsx
++++ b/packages/web/src/app.tsx
+@@ -24,6 +24,7 @@ import { navigate, to } from './lib/paths';
+ import {
+   NO_SERVER_INFO,
+   ServerInfoProvider,
++  shareServerInfo,
+   useServerInfoQuery,
+ } from './lib/jellyfin/server-info';
+ import {
+@@ -318,6 +319,11 @@ function Session({
+   React.useEffect(() => {
+     document.title = info.name || 'AIOStreams';
+   }, [info.name]);
++  // For the user's themes, mounted above this provider (AIOStreamsTVOS).
++  React.useEffect(() => {
++    shareServerInfo(info);
++    return () => shareServerInfo(NO_SERVER_INFO);
++  }, [info]);
+   React.useEffect(() => {
+     if (ready) currentHost().signedIn?.(ready.client);
+   }, [ready]);
+diff --git a/packages/web/src/components/shell/theme-styles.tsx b/packages/web/src/components/shell/theme-styles.tsx
+index 39d1d3f..d47b00d 100644
+--- a/packages/web/src/components/shell/theme-styles.tsx
++++ b/packages/web/src/components/shell/theme-styles.tsx
+@@ -10,7 +10,10 @@ import {
+   CUSTOM_CSS_OFF,
+   type CssItem,
+ } from '@/lib/settings';
+-import { useServerInfo } from '@/lib/jellyfin/server-info';
++import {
++  useServerInfo,
++  useSharedServerInfo,
++} from '@/lib/jellyfin/server-info';
+ import { clearArtBackground } from '@/lib/artwork/background';
+ import { appTag } from '@/lib/community';
+ import { checkCssItems, loadCss, storedCss } from '@/lib/css-items';
+@@ -24,8 +27,13 @@ function useItemCss(items: CssItem[], community: string | null): string[] {
+   const on = items.filter((item) => item.on);
+   const results = useQueries({
+     queries: on.map((item) => ({
+-      queryKey: ['css-item', item.hash],
++      // A community item's CSS comes from the community site, which the server's info names only once
++      // it has loaded: asked before then, it found none and kept that, so a theme browsed from the
++      // community came back off after a relaunch wherever its copy wasn't kept on the device, as on
++      // an Apple TV (AIOStreamsTVOS). Asked again once the site is known; meanwhile, not at all.
++      queryKey: ['css-item', item.hash, item.kind === 'community' ? community : null],
+       queryFn: () => loadCss(item, community),
++      enabled: item.kind !== 'community' || !!community || storedCss(item.hash) !== null,
+       initialData: storedCss(item.hash) ?? undefined,
+       staleTime: Infinity,
+       gcTime: Infinity,
+@@ -40,7 +48,7 @@ function useTakedownCheck(
+   items: CssItem[],
+   setItems: (next: CssItem[]) => void
+ ) {
+-  const server = useServerInfo();
++  const server = useSharedServerInfo();
+   React.useEffect(() => {
+     const fromSite = items.filter(
+       (item) => item.kind === 'community' && item.on
+@@ -73,7 +81,8 @@ export function ThemeStyles() {
+   const [items, setItems] = useSetting(settings.theme.cssItems);
+   const [blurSpoilers] = useSetting(settings.interface.blurSpoilers);
+   const [artPages] = useSetting(settings.theme.artBackground);
+-  const server = useServerInfo();
++  // Above the server's provider, so from the session's own (`shareServerInfo`).
++  const server = useSharedServerInfo();
+   const itemCss = useItemCss(items, server.community);
+   useTakedownCheck(items, setItems);
+   const artOff = !artPages.length;
+diff --git a/packages/web/src/lib/jellyfin/server-info.ts b/packages/web/src/lib/jellyfin/server-info.ts
+index e371201..a3db769 100644
+--- a/packages/web/src/lib/jellyfin/server-info.ts
++++ b/packages/web/src/lib/jellyfin/server-info.ts
+@@ -94,6 +94,35 @@ export function useServerInfo(): ServerInfo {
+   return React.useContext(ServerInfoContext);
+ }
+ 
++/*
++ * The signed-in server's info for what stays mounted above its provider, as the user's themes are
++ * (`ThemeStyles`, in the app's root so they style the sign-in screens too): there the context only
++ * ever held `NO_SERVER_INFO`, so a theme from the community site, whose CSS comes from the site the
++ * info names, found no site, and loaded only from the copy kept on the device. Where that copy wasn't
++ * kept (a synced theme on another device, or after a relaunch on an Apple TV, whose app keeps no
++ * copy that big) the theme stayed off (AIOStreamsTVOS).
++ */
++let shared: ServerInfo = NO_SERVER_INFO;
++const sharedListeners = new Set<() => void>();
++
++/** Shares the session's server info with what's above its provider; `NO_SERVER_INFO` as it goes. */
++export function shareServerInfo(info: ServerInfo): void {
++  if (info === shared) return;
++  shared = info;
++  for (const listener of sharedListeners) listener();
++}
++
++/** The session's server info, from outside its provider. */
++export function useSharedServerInfo(): ServerInfo {
++  return React.useSyncExternalStore(
++    (listener) => {
++      sharedListeners.add(listener);
++      return () => sharedListeners.delete(listener);
++    },
++    () => shared
++  );
++}
++
+ export function useFeature(feature: Feature): boolean {
+   return !!useServerInfo().features[feature];
+ }

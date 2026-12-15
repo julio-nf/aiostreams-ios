@@ -1,0 +1,134 @@
+diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
+index cc66a98..04c5e6b 100644
+--- a/packages/web/src/app/player/page.tsx
++++ b/packages/web/src/app/player/page.tsx
+@@ -171,6 +171,8 @@ interface PlayerProps {
+   onQuality?(bitrate: number, positionMs: number): void;
+   /** Loads the version again from there. */
+   onReload?(positionMs: number): void;
++  /** Opens the engine's stream again and plays it from there, its old address gone (AIOStreamsTVOS). */
++  onEngineGone?(positionMs: number): void;
+ }
+ 
+ /**
+@@ -258,6 +260,14 @@ export function PlayerPage({
+     (at: number) => setRestart((r) => ({ at, n: (r?.n ?? 0) + 1 })),
+     []
+   );
++  // The Apple TV app stopped its engine while it was away, which took the streams it served with
++  // it: one playing opens again where it was, and one still starting starts over (AIOStreamsTVOS).
++  const [again, setAgain] = React.useState(0);
++  const reopen = React.useCallback((at: number) => {
++    setRestart((r) => ({ at, n: (r?.n ?? 0) + 1 }));
++    setPlaying(null);
++    setAgain((n) => n + 1);
++  }, []);
+   const [covered, setCovered] = React.useState(true);
+   const sources = local ? [local.source!] : playableSources(info.data);
+   const source = named ? sources.find((s) => s.Id === named) : sources[0];
+@@ -282,7 +292,17 @@ export function PlayerPage({
+   const youTube = useYouTubeStream(youTubeId);
+   const fromEngine =
+     !playing && !local && !!source && streamsFromEngine(source);
+-  const engine = useEngineStart(client, itemId, source, fromEngine);
++  const engine = useEngineStart(client, itemId, source, fromEngine, again);
++  const starting = React.useRef(false);
++  starting.current = fromEngine;
++  React.useEffect(
++    () =>
++      appBridge()?.subscribe((m) => {
++        if (m.type === 'tvos-engine-restarted' && starting.current)
++          setAgain((n) => n + 1);
++      }),
++    []
++  );
+   const engineStream = playing?.engine?.stream;
+   React.useEffect(() => () => engineStream?.close(), [engineStream]);
+   const opened = engine.opened;
+@@ -387,6 +407,7 @@ export function PlayerPage({
+             mini={mini}
+             onQuality={changeQuality}
+             onReload={reload}
++            onEngineGone={reopen}
+           />
+         </VersionPickerProvider>
+       ) : loading ? null : (
+@@ -865,6 +886,7 @@ function Player({
+   mini,
+   onQuality,
+   onReload,
++  onEngineGone,
+ }: PlayerProps) {
+   const { client, user } = useSession();
+   const video = React.useRef<HTMLVideoElement>(null);
+@@ -1001,6 +1023,16 @@ function Player({
+     () => engine?.stream?.onCorrupt(() => onReload?.(position.current())),
+     [engine, onReload, position]
+   );
++  React.useEffect(
++    () =>
++      engine?.stream
++        ? appBridge()?.subscribe((m) => {
++            if (m.type === 'tvos-engine-restarted')
++              onEngineGone?.(position.current());
++          })
++        : undefined,
++    [engine, onEngineGone, position]
++  );
+   const { started } = player.state;
+   React.useEffect(() => {
+     if (started) noteStarted(item.Id!);
+diff --git a/packages/web/src/lib/hosts/shell/bridge.ts b/packages/web/src/lib/hosts/shell/bridge.ts
+index b7c5b7b..1d70274 100644
+--- a/packages/web/src/lib/hosts/shell/bridge.ts
++++ b/packages/web/src/lib/hosts/shell/bridge.ts
+@@ -195,6 +195,11 @@ export type ShellMessage =
+   | { type: 'stream-failed'; id: string; reason: string }
+   | { type: 'stream-corrupt'; id: string }
+   | { type: 'stream-stats'; id: string; stats: StreamStats }
++  /**
++   * The Apple TV app stopped its engine as it left the screen, as tvOS takes a suspended app's
++   * sockets: nothing answers at the addresses it served (AIOStreamsTVOS).
++   */
++  | { type: 'tvos-engine-restarted' }
+   | {
+       type: 'torrent-scraped';
+       request: string;
+diff --git a/packages/web/src/lib/playback/start.ts b/packages/web/src/lib/playback/start.ts
+index 1efd519..76831b0 100644
+--- a/packages/web/src/lib/playback/start.ts
++++ b/packages/web/src/lib/playback/start.ts
+@@ -232,7 +232,9 @@ export function useEngineStart(
+   client: JellyfinClient,
+   itemId: string,
+   source: SourceInfo | undefined,
+-  enabled: boolean
++  enabled: boolean,
++  /** Starts over when it changes, as after the Apple TV app's engine stopped (AIOStreamsTVOS). */
++  again = 0
+ ): { opened: Opened | null; status?: string; failed: boolean } {
+   const queryClient = useQueryClient();
+   const infoOptions = usePlaybackInfoOptions();
+@@ -245,6 +247,7 @@ export function useEngineStart(
+   const latest = React.useRef({ source, infoOptions });
+   latest.current = { source, infoOptions };
+   const id = enabled ? source?.Id : undefined;
++  const key = id && `${id}|${again}`;
+   React.useEffect(() => {
+     const { source, infoOptions } = latest.current;
+     if (!id || !source) return;
+@@ -254,11 +257,11 @@ export function useEngineStart(
+         .then((info) => nextVersions(itemId, playableSources(info), source));
+     const run = race(client, itemId, source, rest, setStats);
+     void run.done.then((opened) =>
+-      setState({ for: id, opened, failed: !opened })
++      setState({ for: `${id}|${again}`, opened, failed: !opened })
+     );
+     return run.cancel;
+-  }, [client, queryClient, itemId, id]);
+-  const current = state.for === id ? state : { opened: null, failed: false };
++  }, [client, queryClient, itemId, id, again]);
++  const current = state.for === key ? state : { opened: null, failed: false };
+   return { ...current, status: waitingText(stats) };
+ }
+ 

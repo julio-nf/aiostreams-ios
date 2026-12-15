@@ -1,0 +1,35 @@
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index 2da36ced2..31a9812ae 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -540,6 +540,30 @@ html[data-flat-liquid][data-art-wash][data-art-glass='liquid']:not(.playing)
+   -webkit-backdrop-filter: blur(10px) saturate(1.8);
+   backdrop-filter: blur(10px) saturate(1.8);
+ }
++/*
++ * Its menus, popovers and panels take a darker tint than the bars': with the lens's blur gone, their
++ * text was lost over a bright picture behind them, a white sky or a poster's light patch, through the
++ * clear glass's tint. The top bar's account menu, a menu of the bar's glass, too (AIOStreamsTVOS).
++ */
++html[data-flat-liquid]
++  [data-ui='top-menu']
++  .glass-surface[data-surface='liquid'],
++html[data-flat-liquid][data-art-wash][data-art-glass='liquid']:not(.playing)
++  :is(
++    .UI-Popover__root,
++    .UI-DropdownMenu__root,
++    .UI-DropdownMenu__subContent,
++    .UI-ContextMenu__root,
++    .UI-Select__content,
++    .UI-Tooltip__root,
++    .UI-Modal__content,
++    .UI-Drawer__content,
++    [data-ui='settings-card-body'],
++    [data-ui='settings-tab-group'],
++    [data-ui='pill-tabs']
++  ) {
++  background-color: rgb(14 14 18 / 0.42);
++}
+ /* Fields sit recessed in the glass rather than being glass themselves. */
+ html[data-art-wash][data-art-glass]:not(.playing) .UI-Input__root {
+   --paper: rgb(0 0 0 / 0.25);

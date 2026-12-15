@@ -1,0 +1,65 @@
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index 706bb17..e9f238f 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -23,6 +23,7 @@ import type { Chapter } from '@/lib/playback/chapters';
+ import type { PlayerController } from '@/lib/playback/controller';
+ import { settings, useSetting } from '@/lib/settings';
+ import { delayNotice, syncNotice } from '@/lib/subtitles/delay';
++import { focusOn } from '@/lib/input';
+ import { useLatest } from '@/hooks/use-latest';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+ import {
+@@ -72,6 +73,8 @@ import { createLive, useLive, type LiveWriter } from '@/lib/live-value';
+ 
+ const IDLE_MS = 5000;
+ const BRIEF_IDLE_MS = 1500;
++/** Frames the controls get to be drawn before Play is given up on as the focus (AIOStreamsTVOS). */
++const PLAY_FOCUS_FRAMES = 20;
+ export const NO_SEGMENTS: Segment[] = [];
+ const NO_CHAPTERS: Chapter[] = [];
+ 
+@@ -198,14 +201,41 @@ export function PlayerControls({
+     if (wakeFirst) wake();
+     else hide();
+   }, [ready, latest, hide, wake, wakeFirst]);
++  // Play takes the focus as the controls come up on a pause, once they are drawn, unless the keys
++  // are already somewhere: on a control, which they stay on, or in a menu (AIOStreamsTVOS).
++  const focusPlay = React.useCallback(() => {
++    const look = (tries: number) => {
++      const at = document.activeElement;
++      if (at && at !== document.body) return;
++      // Not for a remote's scrub, which paused it: with Play focused, the held arrow's next repeats
++      // moved along the controls instead of scrubbing, as a focused control keeps the arrows.
++      if (scrubbing.current?.resume !== undefined) return;
++      if (!latest.current.state.paused || tries > PLAY_FOCUS_FRAMES) return;
++      const play = [
++        ...(root.current?.querySelectorAll<HTMLElement>('[data-name=play]') ??
++          []),
++      ].find((el) => el.getClientRects().length);
++      if (play) focusOn(play);
++      requestAnimationFrame(() => look(tries + 1));
++    };
++    requestAnimationFrame(() => look(0));
++  }, [latest]);
+   const wasPaused = React.useRef<boolean | null>(null);
+   React.useEffect(() => {
+     if (!ready) return;
+     if (wasPaused.current && !state.paused) soon(BRIEF_IDLE_MS);
+     // The pause screen waits from the pause, which can leave the controls as they were.
+-    if (wasPaused.current === false && state.paused) rest.stir();
++    if (wasPaused.current === false && state.paused) {
++      // On a TV the controls come up with the pause, with Play highlighted, and give way to the
++      // pause screen once it has waited its few seconds, rather than leaving the video bare until
++      // then (AIOStreamsTVOS).
++      if (tv) {
++        wake();
++        focusPlay();
++      } else rest.stir();
++    }
+     wasPaused.current = state.paused;
+-  }, [ready, state.paused, soon, rest]);
++  }, [ready, state.paused, soon, rest, wake, tv, focusPlay]);
+ 
+   const [flash, showFlash] = useToggleFlash();
+   const [seekFlash, showSeekFlash] = useSeekFlash();

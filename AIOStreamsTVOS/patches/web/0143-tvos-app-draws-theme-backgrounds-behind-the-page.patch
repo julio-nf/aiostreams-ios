@@ -1,0 +1,372 @@
+diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
+index 1af4a5444..a9e76971a 100644
+--- a/packages/web/src/components/shell/layout.tsx
++++ b/packages/web/src/components/shell/layout.tsx
+@@ -75,7 +75,10 @@ import {
+   setWashPaused,
+   setWashVisible,
+ } from '@/lib/artwork/background';
+-import { useAppPageColor } from '@/lib/hosts/shell/app-backdrop';
++import {
++  useAppPageArt,
++  useAppPageColor,
++} from '@/lib/hosts/shell/app-backdrop';
+ import { HistoryButtons } from './history-buttons';
+ import { ConnectionNote } from './unreachable';
+ import { Logo, onBar } from './nav/common';
+@@ -93,6 +96,8 @@ import { TOP_BAR_HEIGHT, TopTabs } from './nav/top-tabs';
+ export function PageBackground({ router }: { router: AnyRouter }) {
+   // On an Apple TV, the app draws the page's colour beneath it, and its art through it (AIOStreamsTVOS).
+   useAppPageColor();
++  // And a theme's picture or gradient behind the page (AIOStreamsTVOS).
++  useAppPageArt();
+   const [pages] = useSetting(settings.theme.artBackground);
+   const [glass] = useSetting(settings.theme.artGlass);
+   const [surface] = useSetting(settings.theme.glassSurface);
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index 448326705..51686bbb1 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -688,6 +688,7 @@ export function useAppPageColor() {
+       // eslint-disable-next-line lingui/no-unlocalized-strings -- CSS
+       'position: absolute; width: 0; height: 0; pointer-events: none; background-color: var(--background)';
+     let sent = '';
++    let sentTint = '';
+     let seen = '';
+     // Through a pixel of a canvas, so the app gets plain red, green and blue whatever form the
+     // theme gives the colour in (`oklch()`, `color-mix()`).
+@@ -721,9 +722,14 @@ export function useAppPageColor() {
+       // Over black, as the app has nothing beneath the page's colour.
+       const over = (c: number) => Math.round((c * a) / 255);
+       const color = `rgb(${over(r)}, ${over(g)}, ${over(b)})`;
+-      if (color === sent) return;
++      // And as it is, with its alpha, which the app draws over a theme's body background
++      // (PageArtStage): a see-through colour dims a wallpaper there, as it does in a browser.
++      const tint = { r, g, b, a: a / 255 };
++      const tintKey = JSON.stringify(tint);
++      if (color === sent && tintKey === sentTint) return;
+       sent = color;
+-      shell.send({ type: 'tvos-page-color', color });
++      sentTint = tintKey;
++      shell.send({ type: 'tvos-page-color', color, tint });
+     };
+     const unsubscribe = shell.subscribe((m) => {
+       const message = m as unknown as {
+@@ -747,3 +753,317 @@ export function useAppPageColor() {
+     };
+   }, []);
+ }
++
++/**
++ * On `<html>` once the app draws the theme's backgrounds behind the page (BridgeScript clears the
++ * page's own). Each box is read with `READING` on it, past BridgeScript's rules.
++ */
++const PAGE_ART = 'data-app-page-art';
++
++/** A length as CSS computes it: pixels of the page's, and a percentage. */
++interface Length {
++  px: number;
++  pct: number;
++}
++
++interface Stop {
++  r: number;
++  g: number;
++  b: number;
++  a: number;
++  at: number;
++}
++
++/** Each with whether it's `background-attachment: fixed`, which on the body doesn't scroll. */
++type ArtLayer = (
++  | {
++      kind: 'image';
++      src: string;
++      size: { mode: 'cover' | 'contain' | 'set'; w?: Length; h?: Length };
++      position: { x: Length; y: Length };
++      repeat: { x: boolean; y: boolean };
++    }
++  | { kind: 'linear'; angle: number; stops: Stop[] }
++) & { fixed: boolean };
++
++/** Splits a computed list at its top-level commas, not those inside brackets or quotes. */
++function splitTop(text: string): string[] {
++  const parts: string[] = [];
++  let depth = 0;
++  let quote = '';
++  let start = 0;
++  for (let i = 0; i < text.length; i++) {
++    const c = text[i];
++    if (quote) {
++      if (c === '\\') i++;
++      else if (c === quote) quote = '';
++    } else if (c === '"' || c === "'") quote = c;
++    else if (c === '(') depth++;
++    else if (c === ')') depth--;
++    else if (c === ',' && depth === 0) {
++      parts.push(text.slice(start, i).trim());
++      start = i + 1;
++    }
++  }
++  parts.push(text.slice(start).trim());
++  return parts.filter(Boolean);
++}
++
++/** `12px`, `50%`, or `calc(50% - 12px)` as WebKit computes them; null for `auto` or anything else. */
++function lengthOf(text: string | undefined): Length | null {
++  const value = (text ?? '').trim();
++  let m = /^(-?[\d.]+)px$/.exec(value);
++  if (m) return { px: Number(m[1]), pct: 0 };
++  m = /^(-?[\d.]+)%$/.exec(value);
++  if (m) return { px: 0, pct: Number(m[1]) };
++  m = /^calc\((-?[\d.]+)%\s*([+-])\s*(-?[\d.]+)px\)$/.exec(value);
++  if (m) return { pct: Number(m[1]), px: Number(m[3]) * (m[2] === '-' ? -1 : 1) };
++  if (value === '0') return { px: 0, pct: 0 };
++  return null;
++}
++
++/** The two halves of a computed pair, the second the first again where there's one. */
++const pair = (text: string) => {
++  const [a = '', b = a] = text.trim().split(/\s+(?![^(]*\))/);
++  return [a, b] as const;
++};
++
++/**
++ * The layers of a box's background the Apple TV app can draw, topmost first (AIOStreamsTVOS):
++ * `url()` pictures with their size, position and repeat, and `linear-gradient()`s with colour stops
++ * at percentages. Any other kind is left out, as the app has nothing to draw it with.
++ */
++function layersOf(
++  style: CSSStyleDeclaration,
++  rgba: (css: string) => Omit<Stop, 'at'> | null
++): ArtLayer[] {
++  if (!style.backgroundImage || style.backgroundImage === 'none') return [];
++  const images = splitTop(style.backgroundImage);
++  const sizes = splitTop(style.backgroundSize);
++  const positions = splitTop(style.backgroundPosition);
++  const repeats = splitTop(style.backgroundRepeat);
++  const attachments = splitTop(style.backgroundAttachment);
++  const at = <T,>(list: T[], i: number) => list[i % Math.max(list.length, 1)];
++  const layers: ArtLayer[] = [];
++  images.forEach((image, i) => {
++    const url = /^url\((["']?)(.*)\1\)$/s.exec(image);
++    if (url) {
++      const src = url[2];
++      if (!/^(https?:|data:image\/|aiostv:)/i.test(src)) return;
++      const size = (at(sizes, i) ?? 'auto').trim();
++      // One size is the width, the height then `auto`, unlike a position's or a repeat's one value.
++      const [w, h = 'auto'] = size.split(/\s+(?![^(]*\))/);
++      const [x, y] = pair(at(positions, i) ?? '0% 0%');
++      const repeat = (at(repeats, i) ?? 'repeat').trim();
++      const [rx, ry] =
++        repeat === 'repeat-x'
++          ? ['repeat', 'no-repeat']
++          : repeat === 'repeat-y'
++            ? ['no-repeat', 'repeat']
++            : pair(repeat);
++      layers.push({
++        kind: 'image',
++        fixed: at(attachments, i) === 'fixed',
++        src,
++        size:
++          size === 'cover' || size === 'contain'
++            ? { mode: size }
++            : {
++                mode: 'set',
++                ...(lengthOf(w) && { w: lengthOf(w)! }),
++                ...(lengthOf(h) && { h: lengthOf(h)! }),
++              },
++        position: {
++          x: lengthOf(x) ?? { px: 0, pct: 0 },
++          y: lengthOf(y) ?? { px: 0, pct: 0 },
++        },
++        repeat: { x: rx !== 'no-repeat', y: ry !== 'no-repeat' },
++      });
++      return;
++    }
++    const linear = /^linear-gradient\((.*)\)$/s.exec(image);
++    if (!linear) return;
++    const args = splitTop(linear[1]);
++    let angle = 180;
++    const first = args[0] ?? '';
++    const turn = /^(-?[\d.]+)(deg|turn|rad|grad)$/.exec(first);
++    if (first.startsWith('to ')) {
++      // A corner's angle is the box's own: the line between the other two corners crosses at 50%.
++      const corner = (Math.atan2(innerHeight, innerWidth) * 180) / Math.PI;
++      const sides: Record<string, number> = {
++        'to top': 0,
++        'to right': 90,
++        'to bottom': 180,
++        'to left': 270,
++        'to top right': corner,
++        'to right top': corner,
++        'to bottom right': 180 - corner,
++        'to right bottom': 180 - corner,
++        'to bottom left': 180 + corner,
++        'to left bottom': 180 + corner,
++        'to top left': 360 - corner,
++        'to left top': 360 - corner,
++      };
++      if (!(first in sides)) return;
++      angle = sides[first];
++      args.shift();
++    } else if (turn) {
++      const n = Number(turn[1]);
++      const per = { deg: 1, turn: 360, rad: 180 / Math.PI, grad: 0.9 };
++      angle = n * per[turn[2] as keyof typeof per];
++      args.shift();
++    }
++    const stops: (Omit<Stop, 'at'> & { at: number | null })[] = [];
++    for (const arg of args) {
++      // A colour hint between stops (a bare percentage) is left out.
++      if (/^-?[\d.]+%$/.test(arg)) continue;
++      const m = /^(.*?)(?:\s+(-?[\d.]+)%)?(?:\s+(-?[\d.]+)%)?$/s.exec(arg);
++      const colour = m && rgba(m[1]);
++      // A stop at a length rather than a percentage: not drawn.
++      if (!m || !colour || /\d(px|em|rem|vh|vw)\b/.test(arg)) return;
++      stops.push({ ...colour, at: m[2] === undefined ? null : Number(m[2]) / 100 });
++      if (m[3] !== undefined) stops.push({ ...colour, at: Number(m[3]) / 100 });
++    }
++    if (stops.length < 2) return;
++    // As CSS places stops with no position: the ends at 0 and 1, the rest evenly between, and none
++    // before the last.
++    if (stops[0].at === null) stops[0].at = 0;
++    if (stops[stops.length - 1].at === null) stops[stops.length - 1].at = 1;
++    let last = 0;
++    for (let i = 0; i < stops.length; i++) {
++      if (stops[i].at !== null) {
++        stops[i].at = Math.max(stops[i].at!, last);
++        last = stops[i].at!;
++        continue;
++      }
++      let j = i;
++      while (stops[j].at === null) j++;
++      const from = last;
++      const to = Math.max(stops[j].at!, from);
++      for (let k = i; k < j; k++)
++        stops[k].at = from + ((to - from) * (k - i + 1)) / (j - i + 1);
++      i = j - 1;
++    }
++    // A clear stop takes its neighbour's colour, as CSS blends through clear, not through black.
++    const done = stops.map((s) => ({ ...s, at: s.at! }));
++    done.forEach((s, i) => {
++      if (s.a > 0) return;
++      const next = done.slice(i + 1).find((o) => o.a > 0);
++      const prev = done.slice(0, i).reverse().find((o) => o.a > 0);
++      const like = next ?? prev;
++      if (like) Object.assign(s, { r: like.r, g: like.g, b: like.b });
++    });
++    layers.push({
++      kind: 'linear',
++      fixed: at(attachments, i) === 'fixed',
++      angle,
++      stops: done,
++    });
++  });
++  return layers;
++}
++
++/**
++ * On an Apple TV, a theme's picture or gradient behind the whole page, on the page's background box
++ * (`[data-ui='page-background']`) or its `body`, drawn by the app beneath the wash and the backdrop
++ * (AIOStreamsTVOS, PageArtStage.swift). BridgeScript hides the background box while the app draws the
++ * page's colour, for the memory, and keeps the body clear so it doesn't cover the app's art, which took
++ * a theme's background with them. Each box is read with `data-tvos-reading` on it for that moment,
++ * past BridgeScript's rules, and put back before anything is drawn. The background box's
++ * `visibility` and `opacity` hide or fade its layers, as they would the box. Read as the CSS changes
++ * (`watchStyles`) and sent when it differs; once the app has drawn them, the page's own is cleared
++ * where it would show (`data-app-page-art`), so nothing is drawn twice.
++ */
++export function useAppPageArt() {
++  React.useEffect(() => {
++    const shell = appBridge();
++    if (!shell || !appleTv()) return;
++    const html = document.documentElement;
++    const canvas = document.createElement('canvas');
++    canvas.width = 1;
++    canvas.height = 1;
++    const pixel = canvas.getContext('2d', { willReadFrequently: true });
++    // Through a pixel of a canvas, so the app gets plain red, green, blue and alpha whatever form the
++    // CSS gives the colour in.
++    const rgba = (css: string) => {
++      if (!pixel) return null;
++      pixel.clearRect(0, 0, 1, 1);
++      pixel.fillStyle = 'transparent';
++      pixel.fillStyle = css.trim();
++      pixel.fillRect(0, 0, 1, 1);
++      const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
++      return { r, g, b, a: a / 255 };
++    };
++    const read = (el: HTMLElement) => {
++      el.setAttribute(READING, '');
++      const style = getComputedStyle(el);
++      const layers = layersOf(style, rgba);
++      const shown = style.visibility === 'hidden' ? 0 : Number(style.opacity) || 0;
++      const color = rgba(style.backgroundColor);
++      el.removeAttribute(READING);
++      return { layers, opacity: shown, color };
++    };
++    let id = 0;
++    let sent = '';
++    const check = () => {
++      const page = document.querySelector<HTMLElement>(
++        "[data-ui='page-background']"
++      );
++      const body = read(document.body);
++      const background = page ? read(page) : null;
++      // A body's layer that isn't `fixed` is drawn on the document, so it moves with the page: the app
++      // lays it the document's height and follows the scroll, each layer as its own attachment has it.
++      const scrolls = body.layers.some((layer) => !layer.fixed);
++      const look = {
++        pageWidth: innerWidth,
++        // The body's opacity is the whole page's: only its colour and layers.
++        body:
++          body.layers.length || (body.color && body.color.a > 0)
++            ? {
++                opacity: 1,
++                layers: body.layers,
++                ...(body.color && body.color.a > 0 && { color: body.color }),
++                ...(scrolls && {
++                  height: document.documentElement.scrollHeight,
++                }),
++              }
++            : null,
++        page: background?.layers.length
++          ? { opacity: background.opacity, layers: background.layers }
++          : null,
++      };
++      const now = JSON.stringify(look);
++      if (now === sent) return;
++      sent = now;
++      if (!look.body && !look.page) html.removeAttribute(PAGE_ART);
++      shell.send({ type: 'tvos-page-art', id: ++id, ...look });
++    };
++    const unsubscribe = shell.subscribe((m) => {
++      const message = m as unknown as {
++        type: string;
++        id?: number;
++        drawn?: boolean;
++      };
++      if (message.type !== 'tvos-page-art' || message.id !== id) return;
++      if (message.drawn) html.setAttribute(PAGE_ART, '');
++      else html.removeAttribute(PAGE_ART);
++    });
++    check();
++    const stopWatching = watchStyles(check);
++    // The document growing or shrinking, which a body's background that scrolls is drawn over.
++    let resized = 0;
++    const grows = new ResizeObserver(() => {
++      cancelAnimationFrame(resized);
++      resized = requestAnimationFrame(check);
++    });
++    grows.observe(document.documentElement);
++    return () => {
++      stopWatching();
++      grows.disconnect();
++      cancelAnimationFrame(resized);
++      unsubscribe();
++      html.removeAttribute(PAGE_ART);
++      shell.send({ type: 'tvos-page-art', id: ++id, body: null, page: null });
++    };
++  }, []);
++}

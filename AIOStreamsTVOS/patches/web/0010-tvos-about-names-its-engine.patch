@@ -1,0 +1,94 @@
+diff --git a/packages/web/src/app/settings/about.tsx b/packages/web/src/app/settings/about.tsx
+index 0e7b0ea..2afae1c 100644
+--- a/packages/web/src/app/settings/about.tsx
++++ b/packages/web/src/app/settings/about.tsx
+@@ -9,6 +9,7 @@ import { chooseUsageStats, usageStatsOffered } from '@/lib/usage-stats';
+ import { usageStatsText } from '@/components/shell/usage-stats';
+ import { currentHost } from '@/lib/hosts';
+ import { useShellInfo, type ShellInfo } from '@/lib/hosts/shell';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { serverAddress } from '@/lib/jellyfin/servers';
+ import { useServerInfo } from '@/lib/jellyfin/server-info';
+ import { LicensesSetting } from './_components/licenses';
+@@ -59,7 +60,12 @@ export function AboutSection() {
+     ...(shell
+       ? ([
+           [
+-            shell.platform === 'android' ? t`Android app` : t`Desktop app`,
++            appleTv()
++              ? // eslint-disable-next-line lingui/no-unlocalized-strings -- the Apple TV app's own build, untranslated
++                'tvOS app'
++              : shell.platform === 'android'
++                ? t`Android app`
++                : t`Desktop app`,
+             shell.app,
+           ],
+           ...(shell.player && !shell.mpv
+@@ -164,7 +170,8 @@ function credits(
+       help: t`The API this app speaks.`,
+       url: 'https://jellyfin.org',
+     },
+-    ...(shell
++    ...(shell && appleTv() ? appleTvCredits() : []),
++    ...(shell && !appleTv()
+       ? [
+           { name: 'mpv', help: t`Plays the video.`, url: 'https://mpv.io' },
+           {
+@@ -185,3 +192,57 @@ function credits(
+       : []),
+   ];
+ }
++
++/*
++ * What plays and decodes video in the Apple TV app, which plays with AetherEngine rather than mpv.
++ * In English only: the app's own build, with no catalog entries for these.
++ */
++/* eslint-disable lingui/no-unlocalized-strings -- the Apple TV app's own build, untranslated */
++const appleTvCredits = (): { name: string; help: string; url: string }[] => [
++  {
++    name: 'AetherEngine',
++    help: 'Plays the video.',
++    url: 'https://github.com/superuser404notfound/AetherEngine',
++  },
++  {
++    name: 'FFmpeg',
++    help: 'Reads every file and decodes what the Apple TV has no decoder for.',
++    url: 'https://ffmpeg.org',
++  },
++  {
++    name: 'dav1d',
++    help: 'Decodes AV1, inside FFmpeg.',
++    url: 'https://code.videolan.org/videolan/dav1d',
++  },
++  {
++    name: 'libdovi',
++    help: 'Reads and converts the Dolby Vision metadata.',
++    url: 'https://github.com/quietvoid/dovi_tool',
++  },
++  {
++    name: 'LibTrueHD',
++    help: 'Decodes TrueHD Atmos objects for object audio.',
++    url: 'https://github.com/superuser404notfound/LibTrueHD',
++  },
++  {
++    name: 'libzvbi',
++    help: 'Decodes teletext subtitles, inside FFmpeg.',
++    url: 'https://github.com/zapping-vbi/zvbi',
++  },
++  {
++    name: 'libass',
++    help: 'Draws ASS and SSA subtitles with their styles.',
++    url: 'https://github.com/libass/libass',
++  },
++  {
++    name: 'VideoToolbox',
++    help: "Apple's hardware decoder, for HEVC, H.264 and the Apple TV's other formats.",
++    url: 'https://developer.apple.com/documentation/videotoolbox',
++  },
++  {
++    name: 'Anime4K',
++    help: "Upscales anime in the engine's line-art scaler.",
++    url: 'https://github.com/bloc97/Anime4K',
++  },
++];
++/* eslint-enable lingui/no-unlocalized-strings */

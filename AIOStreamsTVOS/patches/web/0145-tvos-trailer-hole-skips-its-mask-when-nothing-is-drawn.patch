@@ -1,0 +1,121 @@
+diff --git a/packages/web/src/components/shell/art-wash.tsx b/packages/web/src/components/shell/art-wash.tsx
+index 2c3ead697..d9d35af74 100644
+--- a/packages/web/src/components/shell/art-wash.tsx
++++ b/packages/web/src/components/shell/art-wash.tsx
+@@ -49,8 +49,10 @@ function useAppWash(
+       const { frame: now, drawHere: draw } = latest.current;
+       if (message.type !== 'tvos-wash' || message.id !== id) return;
+       if (!now || message.src !== now.src) return;
+-      if (message.drawn) html.setAttribute(APP_WASH, '');
+-      else {
++      if (message.drawn) {
++        // Only when it changes: set again, WebKit still checks the page's style for it.
++        if (!html.hasAttribute(APP_WASH)) html.setAttribute(APP_WASH, '');
++      } else {
+         html.removeAttribute(APP_WASH);
+         draw(now);
+       }
+diff --git a/packages/web/src/features/trailers/preview.tsx b/packages/web/src/features/trailers/preview.tsx
+index fb52a1601..322847999 100644
+--- a/packages/web/src/features/trailers/preview.tsx
++++ b/packages/web/src/features/trailers/preview.tsx
+@@ -222,11 +222,13 @@ function useVideoHole(box: Box | null, radius: number, soft: boolean) {
+     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${view.width}" height="${view.height}"><path fill-rule="evenodd" d="${path}"/>${edges}</svg>`;
+     /* eslint-enable lingui/no-unlocalized-strings */
+     const mask = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+-    for (const name of MASK) background.style.setProperty(name, mask);
+     // In place of the app's backdrop's hole, which is cut again once this one goes (app-backdrop.ts).
+     background.removeAttribute('data-app-hole');
+     const html = document.documentElement;
++    // Before the mask, as the Apple TV app's script clears the background by it (`PAGE_CLEARED`).
+     html.setAttribute('data-video-hole', '');
++    if (!(appleTv() && paintsNothing(background)))
++      for (const name of MASK) background.style.setProperty(name, mask);
+     return () => {
+       for (const name of MASK) background.style.removeProperty(name);
+       html.removeAttribute('data-video-hole');
+@@ -234,6 +236,54 @@ function useVideoHole(box: Box | null, radius: number, soft: boolean) {
+   }, [box, radius, soft]);
+ }
+ 
++/**
++ * Whether the page's background draws nothing at all over the trailer (AIOStreamsTVOS): the app's
++ * script clears its colour while the hole is cut and hides its picture, which the app draws beneath
++ * the video, as it does the page's colour, its artwork wash and the trailer's own fade. Then the hole
++ * would cut nothing, and its mask only costs: WebKit draws the screen-sized background again into a
++ * mask layer as the trailer starts, about 250 MB of the page's memory for a moment on the TV
++ * (scripts/process-memory.py), with the page killed as it neared 1 GB. Anything of a theme's still
++ * drawn in it (a colour, a picture, a border or shadow, a picture of its own inside) keeps the hole.
++ */
++function paintsNothing(background: HTMLElement): boolean {
++  const clear = (colour: string) =>
++    colour === 'transparent' || /^rgba\(.*,\s*0\)$/.test(colour);
++  const paints = (style: CSSStyleDeclaration) =>
++    !clear(style.backgroundColor) ||
++    style.backgroundImage !== 'none' ||
++    style.boxShadow !== 'none' ||
++    (['top', 'right', 'bottom', 'left'] as const).some(
++      (side) =>
++        parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0 &&
++        style.getPropertyValue(`border-${side}-style`) !== 'none' &&
++        !clear(style.getPropertyValue(`border-${side}-color`))
++    );
++  const drawn = (el: Element): boolean => {
++    const style = getComputedStyle(el);
++    if (style.display === 'none' || Number(style.opacity) === 0) return false;
++    const seen = style.visibility !== 'hidden';
++    if (seen && paints(style)) return true;
++    if (
++      seen &&
++      /^(CANVAS|IMG|VIDEO|svg|IFRAME|PICTURE)$/.test(el.tagName) &&
++      el.getBoundingClientRect().width > 0
++    )
++      return true;
++    for (const pseudo of ['::before', '::after']) {
++      const p = getComputedStyle(el, pseudo);
++      if (
++        p.content !== 'none' &&
++        p.display !== 'none' &&
++        p.visibility !== 'hidden' &&
++        paints(p)
++      )
++        return true;
++    }
++    return Array.from(el.children).some(drawn);
++  };
++  return !drawn(background);
++}
++
+ /** How much of a soft trailer's height and width its bottom and start fade over. */
+ const FADE = 0.5;
+ 
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index 7af04967b..cfc0d8238 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -1098,8 +1098,10 @@ export function useAppPageColor() {
+         drawn?: boolean;
+       };
+       if (message.type !== 'tvos-page-color') return;
+-      if (message.drawn && message.color === sent) html.setAttribute(COLOR, '');
+-      else if (message.drawn === false) html.removeAttribute(COLOR);
++      if (message.drawn && message.color === sent) {
++        // Only when it changes: set again, WebKit still checks the page's style for it.
++        if (!html.hasAttribute(COLOR)) html.setAttribute(COLOR, '');
++      } else if (message.drawn === false) html.removeAttribute(COLOR);
+     });
+     check();
+     // As the page's style sheets, root attributes or focus change (`watchStyles`), as the wash and the
+@@ -1447,8 +1449,10 @@ export function useAppPageArt() {
+         drawn?: boolean;
+       };
+       if (message.type !== 'tvos-page-art' || message.id !== id) return;
+-      if (message.drawn) html.setAttribute(PAGE_ART, '');
+-      else html.removeAttribute(PAGE_ART);
++      if (message.drawn) {
++        // Only when it changes: set again, WebKit still checks the page's style for it.
++        if (!html.hasAttribute(PAGE_ART)) html.setAttribute(PAGE_ART, '');
++      } else html.removeAttribute(PAGE_ART);
+     });
+     check();
+     const stopWatching = watchStyles(check);

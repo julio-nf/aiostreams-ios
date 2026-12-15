@@ -1,0 +1,129 @@
+diff --git a/packages/web/src/features/playlists/playlists.tsx b/packages/web/src/features/playlists/playlists.tsx
+index 6cfea22..74d413a 100644
+--- a/packages/web/src/features/playlists/playlists.tsx
++++ b/packages/web/src/features/playlists/playlists.tsx
+@@ -331,7 +331,8 @@ function PlaylistIndex({
+   const edits = usePlaylistEdits();
+   const list = playlists.data ?? [];
+   const box = React.useRef<HTMLDivElement>(null);
+-  useDialogStart(box, !playlists.isLoading);
++  // Again as playlists come and go, as the one just deleted goes from the list (AIOStreamsTVOS).
++  useDialogStart(box, !playlists.isLoading, list.length);
+   const start = list.some((p) => p.Id === left) ? left : list[0]?.Id;
+   return (
+     <>
+@@ -488,7 +489,8 @@ function PlaylistView({
+   const failed = (error: Error) => toast.error(error.message);
+   const listRef = React.useRef<HTMLDivElement>(null);
+   const hasPlaying = !!playing && list.some((e) => e.Id === playing);
+-  useDialogStart(listRef, !entries.isLoading);
++  // Again as titles are added or removed, which can take the focused button with them (AIOStreamsTVOS).
++  useDialogStart(listRef, !entries.isLoading, list.length);
+   React.useEffect(() => {
+     if (!hasPlaying) return;
+     const timer = setTimeout(() => {
+diff --git a/packages/web/src/lib/input/dialog-start.ts b/packages/web/src/lib/input/dialog-start.ts
+index 5ea4701..76ab674 100644
+--- a/packages/web/src/lib/input/dialog-start.ts
++++ b/packages/web/src/lib/input/dialog-start.ts
+@@ -1,6 +1,6 @@
+ import React from 'react';
+ import { usingKeys } from './dispatch';
+-import { firstOf, focusOn, startOf } from './focus';
++import { firstOf, focusOn, OWN_START, startOf } from './focus';
+ 
+ /** For a dialog's `onOpenAutoFocus`: it holds focus itself rather than its first control. */
+ export function focusDialog(e: Event): void {
+@@ -8,8 +8,11 @@ export function focusDialog(e: Event): void {
+   (e.target as HTMLElement).focus();
+ }
+ 
+-/** The longest a dialog waits to take focus as it opens, and for its start to be drawn (AIOStreamsTVOS). */
+-const DIALOG_WAIT_MS = 1500;
++/**
++ * The longest a dialog waits to take focus as it opens, and for its start to be drawn, or for one
++ * over it, as a Delete's confirmation, to give focus back (AIOStreamsTVOS).
++ */
++const DIALOG_WAIT_MS = 3000;
+ 
+ /**
+  * Keys start on the `data-nav-start` in the dialog around `box` once `ready`,
+@@ -19,10 +22,15 @@ const DIALOG_WAIT_MS = 1500;
+  * single look on the next task came before a sheet whose list was already loaded, as Playlists',
+  * had taken focus, found focus still on what opened it and gave up, and the sheet then held focus
+  * itself, its ring round the whole sheet.
++ *
++ * Looked for again as `again` changes, as a playlist's count does (AIOStreamsTVOS): a title added
++ * from the suggestions, or the last one removed, took the focused button with it, and the sheet
++ * held focus itself again.
+  */
+ export function useDialogStart(
+   box: React.RefObject<HTMLElement | null>,
+-  ready: boolean
++  ready: boolean,
++  again?: unknown
+ ): void {
+   React.useEffect(() => {
+     if (!ready) return;
+@@ -30,6 +38,8 @@ export function useDialogStart(
+     let frame = 0;
+     const look = () => {
+       const dialog = box.current?.closest<HTMLElement>('[role=dialog]');
++      // One that looks again as `again` changes takes back the keys lost in it (`returnFocus`).
++      if (again !== undefined) dialog?.setAttribute(OWN_START, '');
+       const at = document.activeElement;
+       // Keys already moved on inside the dialog.
+       if (dialog && at && at !== dialog && dialog.contains(at)) return;
+@@ -44,7 +54,7 @@ export function useDialogStart(
+     };
+     frame = requestAnimationFrame(look);
+     return () => cancelAnimationFrame(frame);
+-  }, [box, ready]);
++  }, [box, ready, again]);
+ }
+ 
+ /** The longest a screen outside the pages waits for its start to be drawn (AIOStreamsTVOS). */
+diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
+index a254d38..6584230 100644
+--- a/packages/web/src/lib/input/focus.ts
++++ b/packages/web/src/lib/input/focus.ts
+@@ -1099,6 +1099,9 @@ export function backToTop(): boolean {
+  */
+ const cameFrom = new WeakMap<Element, HTMLElement>();
+ 
++/** Marks a dialog that puts the keys on its own start as they're lost in it (`useDialogStart`, AIOStreamsTVOS). */
++export const OWN_START = 'data-nav-own-start';
++
+ /** The last element focused in a page, outside its dialogs (AIOStreamsTVOS). */
+ let inPage: HTMLElement | null = null;
+ document.addEventListener(
+diff --git a/packages/web/src/lib/input/return.ts b/packages/web/src/lib/input/return.ts
+index a85074f..2d11f4a 100644
+--- a/packages/web/src/lib/input/return.ts
++++ b/packages/web/src/lib/input/return.ts
+@@ -1,7 +1,14 @@
+ import type { AnyRouter, ParsedLocation } from '@tanstack/react-router';
+ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { usingKeys } from './dispatch';
+-import { firstOf, focusOn, inOverlay, nearestTo, startOf } from './focus';
++import {
++  firstOf,
++  focusOn,
++  inOverlay,
++  nearestTo,
++  OWN_START,
++  startOf,
++} from './focus';
+ 
+ interface Spot {
+   row: string | null;
+@@ -184,6 +191,9 @@ export function returnFocus(router: AnyRouter): () => void {
+     if (!was.within.isConnected || was.within.closest('[inert]')) return;
+     // The player's controls go as they hide, and come back on what had focus (patch 0022).
+     if (was.within.closest('[data-page=player]')) return;
++    // A dialog that puts the keys on its own start puts them back there too (`useDialogStart`), as
++    // Playlists' Play once a suggestion is added, rather than on what lies nearest (AIOStreamsTVOS).
++    if (was.within.hasAttribute(OWN_START)) return;
+     const dy = scrolledNow() - was.scrolled;
+     const at = new DOMRect(was.at.x, was.at.y - dy, was.at.width, was.at.height);
+     const el = nearestTo(at, was.within);

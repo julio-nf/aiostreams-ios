@@ -1,0 +1,6 @@
+# tvOS has been a tier 2 Rust target since Rust 1.95, with its standard library prebuilt, so the engine
+# builds on stable Rust: the release AIOStreams builds its own engine releases with (its release workflow).
+[toolchain]
+channel = "1.99"
+targets = ["aarch64-apple-tvos", "aarch64-apple-tvos-sim"]
+profile = "minimal"

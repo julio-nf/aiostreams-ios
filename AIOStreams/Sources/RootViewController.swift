@@ -19,12 +19,21 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
     private let levels = Levels()
     private let bridge = Bridge()
     private var webView: WKWebView!
+    /// The bottom bar as the system's Liquid glass, over the page's own unseen one.
+    private var nativeBar: NativeBar!
     private var player: PlayerChannel!
     private var pictureInPicture: PictureInPicture!
     /// The web app's logo, covering the page until its own splash has drawn.
     private var launchLogo: LaunchLogo?
 
     private var fullscreen = false
+    /**
+     * Full screen holds an iPhone to landscape, as its own players do; the player's full screen button
+     * lets it turn with the phone instead, and back (`rotation`). nil where full screen doesn't hold
+     * it (an iPad, beside another app, or not full screen).
+     */
+    private var rotation: Rotation?
+    private enum Rotation: String { case landscape, free }
     private var linksReady = false
     private var pendingLinks: [String] = []
 
@@ -65,6 +74,12 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
         configuration.userContentController.addUserScript(
             WKUserScript(source: FullBleedWebView.columnStyle, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         )
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: Haptics.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        )
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: FullBleedWebView.noZoom, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        )
         if let seed = DemoMode.storageScript {
             configuration.userContentController.addUserScript(
                 WKUserScript(source: seed, injectionTime: .atDocumentStart, forMainFrameOnly: true)
@@ -86,6 +101,7 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
         webView.uiDelegate = self
         self.webView = webView
         bridge.webView = webView
+        Haptics.shared.attach(to: webView)
 
         for view in [webView] as [UIView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -97,6 +113,11 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
                 view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             ])
         }
+        let bar = NativeBar(webView: webView)
+        bar.frame = root.bounds
+        bar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        root.addSubview(bar)
+        nativeBar = bar
         let cover = LaunchLogo(frame: root.bounds)
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         root.addSubview(cover)
@@ -155,6 +176,7 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
         }
         DownloadQueue.shared.send = { [weak self] message in self?.bridge.send(message) }
         bridge.onMessage = { [weak self] type, message in self?.handle(type, message) }
+        EngineHost.shared.send = { [weak self] json in self?.bridge.send(json: json) }
         webView.load(URLRequest(url: DemoMode.startURL ?? WebAssets.startURL))
         stuckTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkStuck() }
@@ -323,6 +345,10 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
         if player.handle(type, message) { return }
         if DownloadQueue.shared.handle(type, message) { return }
         switch type {
+        case "haptic":
+            if let kind = message["kind"] as? String { Haptics.shared.play(kind) }
+        case "haptics":
+            if let on = JSON.flag(message["on"]) { Haptics.shared.enabled = on }
         case "app-info":
             bridge.send([
                 "type": "app-info",
@@ -331,6 +357,7 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
                 "mpv": NSNull(),
                 "ffmpeg": NSNull(),
                 "player": AppInfo.player,
+                "engine": EngineHost.version.map { $0 as Any } ?? NSNull(),
             ])
         case "player-frame":
             // The mini player: where the page wants the video, or nil for full screen.
@@ -343,8 +370,13 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
             // The page's Picture in Picture button; `value: false` asks to leave it.
             if JSON.flag(message["value"]) == false { pictureInPicture.stopForRestore() }
             else { pictureInPicture.toggle() }
+        case "nav-bar":
+            nativeBar.update(message)
         case "fullscreen":
             setFullscreen(JSON.flag(message["value"]) ?? !fullscreen)
+        case "rotation":
+            // The player's full screen button on an iPhone: `free` says which, or it changes.
+            turnFreely(JSON.flag(message["free"]) ?? (rotation != .free))
         case "update-check":
             // Updates come from wherever the IPA was installed from.
             bridge.send(["type": "update-state", "state": "off", "channel": NSNull(), "version": NSNull(), "error": NSNull()])
@@ -420,8 +452,11 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
 
     private func setFullscreen(_ on: Bool) {
         fullscreen = on
+        nativeBar.suspended = on
         // Landscape for the player only with the whole screen; beside another app, the window stays as it is.
         let turns = on && ownsScreen
+        // Only an iPhone keeps to it: iPadOS turns an app that runs beside others whichever way it's held.
+        rotation = turns && traitCollection.userInterfaceIdiom == .phone ? .landscape : nil
         AppDelegate.orientations = turns ? .landscape : .allButUpsideDown
         setNeedsUpdateOfSupportedInterfaceOrientations()
         if let scene = view.window?.windowScene, turns || !on {
@@ -432,7 +467,30 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
         setNeedsStatusBarAppearanceUpdate()
         setNeedsUpdateOfHomeIndicatorAutoHidden()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
-        bridge.send(["type": "fullscreen", "value": on])
+        sendFullscreen()
+    }
+
+    /** Lets the full screen player turn with the phone, or holds it to landscape again; still full screen either way. */
+    private func turnFreely(_ free: Bool) {
+        guard fullscreen, rotation != nil else { return }
+        rotation = free ? .free : .landscape
+        let allowed: UIInterfaceOrientationMask = free ? .allButUpsideDown : .landscape
+        AppDelegate.orientations = allowed
+        // Let go, the screen turns to however the phone is held; held again, it turns back to landscape.
+        setNeedsUpdateOfSupportedInterfaceOrientations()
+        if !free, let scene = view.window?.windowScene {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { error in
+                AppLog.info("app", "orientation: \(error.localizedDescription)")
+            }
+        }
+        sendFullscreen()
+    }
+
+    /** Full screen for the page, and whether it holds the screen to landscape. */
+    private func sendFullscreen() {
+        var message: [String: Any] = ["type": "fullscreen", "value": fullscreen]
+        if let rotation { message["rotation"] = rotation.rawValue }
+        bridge.send(message)
     }
 
     /// The app, the device and its screen, the player's state and the recent log, for a problem report.
@@ -443,6 +501,7 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
             "Screen: \(view.bounds.size), margins \(view.safeAreaInsets)",
             "Web: \(web ?? "?")",
             "Server: \(server ?? "none")",
+            "Stream engine: \(EngineHost.version ?? "not in this build")",
             player.diagnostics,
             "",
             AppLog.recent,
@@ -506,6 +565,7 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        nativeBar.reset()
         bridge.pageLoading()
         linksReady = false
         stuckSince = nil
@@ -515,8 +575,11 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        nativeBar.reset()
         AppLog.warn("app", "the page's process ended; loading it again")
-        player?.pageLoading()
+        // On the player's page, the page opens the title again as it loads.
+        let path = webView.url?.path ?? ""
+        player?.pageLoading(reopens: path.hasPrefix("/play/") && !path.hasPrefix("/play/trailer/"))
         webView.reload()
     }
 

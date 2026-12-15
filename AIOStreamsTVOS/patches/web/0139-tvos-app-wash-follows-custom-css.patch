@@ -1,0 +1,118 @@
+diff --git a/packages/web/src/components/shell/art-wash.tsx b/packages/web/src/components/shell/art-wash.tsx
+index 2b6bf7f11..62e508ba1 100644
+--- a/packages/web/src/components/shell/art-wash.tsx
++++ b/packages/web/src/components/shell/art-wash.tsx
+@@ -68,6 +68,89 @@ function useAppWash(
+   return on;
+ }
+ 
++/**
++ * How custom CSS styles this wash, for the Apple TV app's, which is drawn in its place, to follow
++ * (AIOStreamsTVOS): hidden, faded, or tinted beneath its picture, as a theme's flat wash is, and
++ * hidden or faded with the page's background it's in (its `visibility` and `opacity`). The box's
++ * `display`, `visibility` and `opacity`, and its `background-color`; its picture's `display` and
++ * `opacity`, not its `visibility`, which is the page's own while the app draws the wash. Without
++ * custom CSS the box has no colour and both show whole, so the app draws as before. Read as the wash
++ * changes and each second, as a theme's CSS can come or change at any time, and sent when it
++ * differs; put back as the page has it by default once the app no longer draws the wash.
++ */
++function useAppWashLook(
++  box: React.RefObject<HTMLDivElement | null>,
++  on: boolean,
++  src: string | undefined
++) {
++  const checkNow = React.useRef<(() => void) | null>(null);
++  React.useEffect(() => {
++    const shell = appBridge();
++    if (!on || !shell) return;
++    // Through a pixel of a canvas, so the app gets plain red, green, blue and alpha whatever form the
++    // CSS gives the colour in.
++    const canvas = document.createElement('canvas');
++    canvas.width = 1;
++    canvas.height = 1;
++    const pixel = canvas.getContext('2d', { willReadFrequently: true });
++    let sent = '';
++    const check = () => {
++      const el = box.current;
++      const picture = el?.querySelector('canvas');
++      if (!el || !picture || !pixel) return;
++      const outer = getComputedStyle(el);
++      const inner = getComputedStyle(picture);
++      let opacity =
++        outer.display === 'none' || outer.visibility === 'hidden'
++          ? 0
++          : Number(outer.opacity);
++      // And the page's background it's in, hidden or faded, as that hides or fades it in a browser:
++      // not by its `display`, which BridgeScript sets while the app draws the page's colour.
++      for (
++        let up = el.parentElement;
++        up && up !== document.body;
++        up = up.parentElement
++      ) {
++        const style = getComputedStyle(up);
++        const page = up.dataset.ui === 'page-background';
++        if ((!page && style.display === 'none') || style.visibility === 'hidden')
++          opacity = 0;
++        else opacity *= Number(style.opacity) || 0;
++        if (page) break;
++      }
++      const image = inner.display === 'none' ? 0 : Number(inner.opacity);
++      pixel.clearRect(0, 0, 1, 1);
++      // A colour the canvas can't read leaves this, so none is drawn.
++      pixel.fillStyle = 'transparent';
++      pixel.fillStyle = outer.backgroundColor;
++      pixel.fillRect(0, 0, 1, 1);
++      const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
++      const look = { opacity, image, tint: { r, g, b, a: a / 255 } };
++      const now = JSON.stringify(look);
++      if (now === sent) return;
++      sent = now;
++      shell.send({ type: 'tvos-wash-look', ...look });
++    };
++    checkNow.current = check;
++    check();
++    const timer = window.setInterval(check, 1000);
++    return () => {
++      checkNow.current = null;
++      clearInterval(timer);
++      shell.send({
++        type: 'tvos-wash-look',
++        opacity: 1,
++        image: 1,
++        tint: { r: 0, g: 0, b: 0, a: 0 },
++      });
++    };
++  }, [box, on]);
++  // A new wash brings its own tint (`--art-tint`), which a theme may colour the box with.
++  React.useEffect(() => {
++    checkNow.current?.();
++  }, [src]);
++}
++
+ /**
+  * The artwork wash, each new one fading in over the last. The covered layer
+  * is hidden after, so the screen composites one.
+@@ -91,6 +174,7 @@ export function ArtWash({
+   const first = React.useRef<HTMLCanvasElement>(null);
+   const second = React.useRef<HTMLCanvasElement>(null);
+   const front = React.useRef<HTMLCanvasElement | null>(null);
++  const box = React.useRef<HTMLDivElement>(null);
+   // The app's fallback: drawn at once, over whatever was, with no fade.
+   const drawHere = React.useCallback(
+     (shown: NonNullable<ReturnType<typeof currentWash>>) => {
+@@ -107,6 +191,7 @@ export function ArtWash({
+     []
+   );
+   const inApp = useAppWash(frame, drawHere, app, shown);
++  useAppWashLook(box, inApp, frame?.src);
+   React.useLayoutEffect(() => {
+     const layers = [first.current!, second.current!];
+     if (!frame || inApp) {
+@@ -138,6 +223,7 @@ export function ArtWash({
+   }, [frame, inApp]);
+   return (
+     <div
++      ref={box}
+       data-ui="art-wash"
+       aria-hidden
+       className={cn(

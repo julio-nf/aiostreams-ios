@@ -1,0 +1,85 @@
+diff --git a/packages/web/src/components/shell/page-stack.tsx b/packages/web/src/components/shell/page-stack.tsx
+index 9c95cb3..29feaac 100644
+--- a/packages/web/src/components/shell/page-stack.tsx
++++ b/packages/web/src/components/shell/page-stack.tsx
+@@ -8,6 +8,7 @@ import {
+ } from '@tanstack/react-router';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { currentWash } from '@/lib/artwork/background';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { pageOpening } from '@/lib/page-open';
+ import { PageSearch, PageShown } from '@/lib/page-shown';
+ import { PageScroll } from './page-scroll';
+@@ -91,6 +92,35 @@ function settle(
+ 
+ const pageName = (pathname: string) => pathname.split('/')[1] || 'home';
+ 
++/** How long a page waits, once the page left is gone, before it's drawn. */
++const STAGE_AFTER_MS = 100;
++
++/**
++ * The open page's id once it may be drawn. On an Apple TV, a page opened or
++ * gone back to waits until the page it replaces has been taken down and a
++ * frame drawn without it, so WebKit can let go of that page before the next
++ * one's pictures and layers are made: both at once ended the page's process
++ * (AIOStreamsTVOS). A page pushed over the same one (`still`) shows at once.
++ */
++function useStagedOpen(open: Entry | undefined): number | undefined {
++  const staged = appleTv();
++  const id = open?.id;
++  const now = !staged || !!open?.still;
++  const [shown, setShown] = React.useState(id);
++  React.useEffect(() => {
++    if (now) return;
++    let timer = 0;
++    const frame = requestAnimationFrame(() => {
++      timer = window.setTimeout(() => setShown(id), STAGE_AFTER_MS);
++    });
++    return () => {
++      cancelAnimationFrame(frame);
++      clearTimeout(timer);
++    };
++  }, [id, now]);
++  return now || shown === id ? id : undefined;
++}
++
+ const StackPage = React.memo(function StackPage({
+   entry,
+   open,
+@@ -163,15 +193,26 @@ export function PageStack({
+     [router]
+   );
+   const open = stack.at(-1);
++  const ready = useStagedOpen(open);
++  // Pages already made, which wait hidden rather than unmade while the open one is staged.
++  const drawn = React.useRef(new Set<number>());
++  if (ready !== undefined) drawn.current.add(ready);
++  for (const id of drawn.current)
++    if (!stack.some((e) => e.id === id)) drawn.current.delete(id);
+   const back = stack.find((e) => e.index === (open?.index ?? 0) - 1);
+-  return stack.map((entry) => (
+-    <StackPage
+-      key={entry.id}
+-      entry={entry}
+-      open={entry === open}
+-      shown={!covered}
+-      backTo={entry === back}
+-      className={className}
+-    />
+-  ));
++  return stack.map((entry) => {
++    const waiting = entry === open && ready !== entry.id;
++    // A new page isn't made until it may be drawn (AIOStreamsTVOS).
++    if (waiting && !drawn.current.has(entry.id)) return null;
++    return (
++      <StackPage
++        key={entry.id}
++        entry={entry}
++        open={entry === open && !waiting}
++        shown={!covered}
++        backTo={entry === back}
++        className={className}
++      />
++    );
++  });
+ }

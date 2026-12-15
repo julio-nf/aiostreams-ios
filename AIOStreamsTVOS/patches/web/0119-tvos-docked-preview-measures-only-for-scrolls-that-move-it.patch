@@ -1,0 +1,35 @@
+diff --git a/packages/web/src/features/player/mini-player.tsx b/packages/web/src/features/player/mini-player.tsx
+index 786c076..c526e74 100644
+--- a/packages/web/src/features/player/mini-player.tsx
++++ b/packages/web/src/features/player/mini-player.tsx
+@@ -704,6 +704,13 @@ function useBoxOf(el: HTMLElement): Box {
+       const next = { x: r.left, y: r.top, width: r.width, height: r.height };
+       setBox((last) => (sameBox(last, next) ? last : next));
+     };
++    // Only a scroll of what holds the preview moves it. A scroller beside it, as Live TV's guide
++    // and channels are, gave a measure of the page's layout with every frame of its scroll while a
++    // channel played, which stuttered the slide of the rows (AIOStreamsTVOS).
++    const onScroll = (e: Event) => {
++      if (e.target instanceof Node && !e.target.contains(el)) return;
++      measure();
++    };
+     measure();
+     const until = performance.now() + SETTLE_MS;
+     let frame = requestAnimationFrame(function settle(at) {
+@@ -713,14 +720,14 @@ function useBoxOf(el: HTMLElement): Box {
+     const observer = new ResizeObserver(measure);
+     observer.observe(el);
+     observer.observe(document.documentElement);
+-    document.addEventListener('scroll', measure, {
++    document.addEventListener('scroll', onScroll, {
+       capture: true,
+       passive: true,
+     });
+     return () => {
+       cancelAnimationFrame(frame);
+       observer.disconnect();
+-      document.removeEventListener('scroll', measure, { capture: true });
++      document.removeEventListener('scroll', onScroll, { capture: true });
+     };
+   }, [el]);
+   return box;

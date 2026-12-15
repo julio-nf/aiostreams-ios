@@ -1,0 +1,288 @@
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index 294a1b2..461b122 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -187,6 +187,64 @@ function placeOf(text: string | undefined, plain: Place): Place {
+ }
+ 
+ /** The filters the app can draw, in their order; `opacity()` is folded into the art's opacity. */
++/*
++ * What a theme's CSS on the layers the app draws it can't follow, for the app menu (AIOStreamsTVOS):
++ * the readers below note each thing they leave out (`drop`) while a read collects them (`collecting`),
++ * and each layer's read says what it left out last (`noteUnfollowed`). Without it a theme just looked
++ * different on the Apple TV, with nothing to say why.
++ */
++let dropping: Set<string> | null = null;
++
++/** Notes something left out, while a read collects (`collecting`). */
++const drop = (what: string) => {
++  dropping?.add(what);
++};
++
++/** `read`'s value and what it left out. */
++function collecting<T>(read: () => T): { value: T; dropped: string[] } {
++  const outer = dropping;
++  const mine = new Set<string>();
++  dropping = mine;
++  try {
++    return { value: read(), dropped: [...mine] };
++  } finally {
++    dropping = outer;
++    if (outer) for (const what of mine) outer.add(what);
++  }
++}
++
++/** A CSS function by its name, as the menu says it: `radial-gradient()`. */
++const nameOf = (css: string) => {
++  const name = /^\s*([a-z-]+)\(/i.exec(css)?.[1];
++  return name ? `${name}()` : css.trim().slice(0, 40);
++};
++
++/** What each reader left out last, by reader, with the layer it reads for. */
++const unfollowed = new Map<number, { layer: string; what: string[] }>();
++let nextReader = 0;
++let unfollowedSent = '';
++let unfollowedFrame = 0;
++
++/**
++ * What reader `id`'s last read of `layer` left out, none to clear it; sent to the app, every layer's
++ * together, as it changes.
++ */
++function noteUnfollowed(id: number, layer: string, what: string[]) {
++  if (what.length) unfollowed.set(id, { layer, what });
++  else unfollowed.delete(id);
++  if (unfollowedFrame) return;
++  unfollowedFrame = requestAnimationFrame(() => {
++    unfollowedFrame = 0;
++    const byLayer: Record<string, string[]> = {};
++    for (const { layer, what } of unfollowed.values())
++      byLayer[layer] = [...new Set([...(byLayer[layer] ?? []), ...what])].sort().slice(0, 8);
++    const text = JSON.stringify(Object.entries(byLayer).sort());
++    if (text === unfollowedSent) return;
++    unfollowedSent = text;
++    appBridge()?.send({ type: 'tvos-css-unfollowed', layers: byLayer });
++  });
++}
++
+ function filtersOf(text: string): { filters: Filter[]; opacity: number } {
+   const filters: Filter[] = [];
+   let opacity = 1;
+@@ -225,6 +283,10 @@ function filtersOf(text: string): { filters: Filter[]; opacity: number } {
+     ) {
+       const value = amount(arg);
+       if (Number.isFinite(value)) filters.push({ name, value });
++    } else if (name) {
++      // `drop-shadow()`, an SVG filter's `url()`: Core Image has none the app maps them to.
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++      drop(`${name}() filter`);
+     }
+   }
+   return { filters, opacity };
+@@ -244,6 +306,9 @@ function placingOf(
+   const { filters, opacity } = filtersOf(style.filter);
+   const [x, y] = style.objectPosition.split(/\s+(?![^(]*\))/);
+   const matrix = /^matrix\(([^)]*)\)$/.exec(style.transform);
++  // A 3D one (`perspective()`, `rotateY()`) comes as `matrix3d()`, which the app's art doesn't take.
++  // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++  if (!matrix && style.transform && style.transform !== 'none') drop('3D transform');
+   const transform = matrix
+     ? matrix[1].split(',').map((n) => Number(n.trim()))
+     : null;
+@@ -389,8 +454,11 @@ function upstreamMasks(el: HTMLElement): Set<string> {
+     const m = /^(.*?)\[mask-image:(.+)\]$/.exec(token);
+     if (!m) continue;
+     own.add(computedMask(m[2].replace(/_/g, ' ')));
+-    // As compiled; only an unconditional class's, as a variant's rule needn't hold on the probe.
+-    if (!m[1]) own.add(classMask(token));
++    // As compiled, a variant's too (`landscape:`, `lg:`, `rtl:`): the probe wears the class as the box
++    // does, so a variant's rule holds on it just where it holds on the box, and gives `none` where not.
++    // Only the unconditional ones were before, and the backdrop frame's 12rem fade, all variants, still
++    // read as a theme's (the app menu's custom CSS not followed showed it with no theme at all).
++    own.add(classMask(token));
+     if (!m[1]) conditional = false;
+   }
+   if (own.size > 0 && conditional) own.add('none');
+@@ -454,7 +522,10 @@ function masksOf(
+       const style = getComputedStyle(el);
+       // A theme's `clip-path: inset(… round …)`, as a solid mask on that much of the box, its corners
+       // rounded by the largest radius (Core Animation rounds one). Other shapes aren't followed.
+-      const inset = /^inset\((.*)\)$/.exec((style.clipPath || '').trim());
++      const clip = (style.clipPath || '').trim();
++      const inset = /^inset\((.*)\)$/.exec(clip);
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++      if (!inset && clip && clip !== 'none') drop(`clip-path: ${nameOf(clip)}`);
+       if (inset) {
+         const box = el.getBoundingClientRect();
+         const [sides = '', round = ''] = inset[1].split(/\s+round\s+/);
+@@ -494,7 +565,12 @@ function masksOf(
+       el.toggleAttribute(BARE, !upstream);
+       if (upstream) continue;
+       bare.push(role);
+-      if (value === 'none' || splitTop(value).length !== 1) continue;
++      if (value === 'none') continue;
++      if (splitTop(value).length !== 1) {
++        // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++        drop('mask of several layers');
++        continue;
++      }
+       const rect = el.getBoundingClientRect();
+       // Its `mask-size` and `mask-position`, as a background's are: a gradient's own size is its box's.
+       const prop = (name: string) =>
+@@ -526,8 +602,11 @@ function masksOf(
+       if (
+         (rx !== 'no-repeat' && width < rect.width - 0.5) ||
+         (ry !== 'no-repeat' && height < rect.height - 0.5)
+-      )
++      ) {
++        // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++        drop('repeated mask');
+         continue;
++      }
+       const [layer] = layersOf(
+         {
+           backgroundImage: value,
+@@ -539,6 +618,9 @@ function masksOf(
+         maskRgba,
+         { width, height }
+       );
++      // A picture's mask; a gradient the app can't draw says so itself (`layersOf`).
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++      if (layer?.kind === 'image') drop('mask from a picture');
+       if (layer?.kind !== 'linear') continue;
+       masks.push({
+         x: rect.left - frame.left + x,
+@@ -643,7 +725,9 @@ function lookOf(
+       if (style.display === 'none' || style.visibility === 'hidden') opacity = 0;
+       // A box the page draws, which a theme animates for good: not followed, as it's read only now and
+       // then, and the app's art would jump between the values it happened on.
+-      else if (!animations.some(endless)) {
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++      else if (animations.some(endless)) drop('animation that never ends');
++      else {
+         opacity *= Number(style.opacity) || 0;
+         // A box's filters too, as a theme darkening the backdrop puts them on the art's box or its
+         // frame more often than on the picture: after the picture's own, outward, as CSS applies a
+@@ -807,6 +891,8 @@ export function useAppBackdrop(
+     };
+     const send = (message: Record<string, unknown>) =>
+       shell.send({ type: 'tvos-backdrop', id, ...message });
++    // This backdrop's line of the app menu's custom CSS not followed (`noteUnfollowed`).
++    const reader = ++nextReader;
+     putAway.current = () => send({ src: null });
+     /** How the art fades into what's beneath: as asked, or as the artwork background's masks do. */
+     const edgesNow = (): HoleFade | null =>
+@@ -853,11 +939,17 @@ export function useAppBackdrop(
+       const box = art.current;
+       // The masks taken even while the rest waits out a fade, so the app's fades and a theme's masks
+       // are right on new art from the start, as BridgeScript's edges are.
+-      if (box && !options.current.hidden)
+-        look =
++      if (box && !options.current.hidden) {
++        const read = collecting(() =>
+           lookOf(at.target, box, (masked) => {
+             look = { ...look, ...masked };
+-          }) ?? look;
++          })
++        );
++        look = read.value ?? look;
++        // A whole read only: one waiting out a fade read the masks alone.
++        // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++        if (read.value) noteUnfollowed(reader, 'backdrop', read.dropped);
++      }
+       // The app's fades stand in for upstream's masks: one a theme took off or replaced goes too. The
+       // corner's start fade is its own box's mask, its bottom its frame's; the artwork background's are
+       // the art box's, and the frame's 12rem fade in is the frame's (AIOStreamsTVOS).
+@@ -1010,6 +1102,8 @@ export function useAppBackdrop(
+     const settled = window.setTimeout(show, SETTLED_MS);
+     return () => {
+       tell.current = null;
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++      noteUnfollowed(reader, 'backdrop', []);
+       clearTimeout(settled);
+       cancelAnimationFrame(firstFrame);
+       cancelAnimationFrame(frame);
+@@ -1252,7 +1346,11 @@ function layersOf(
+     const url = /^url\((["']?)(.*)\1\)$/s.exec(image);
+     if (url) {
+       const src = url[2];
+-      if (!/^(https?:|data:image\/|aiostv:)/i.test(src)) return;
++      if (!/^(https?:|data:image\/|aiostv:)/i.test(src)) {
++        // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++        drop(`picture from ${/^([a-z]+:)/i.exec(src)?.[1] ?? 'its address'}`);
++        return;
++      }
+       const size = (at(sizes, i) ?? 'auto').trim();
+       // One size is the width, the height then `auto`, unlike a position's or a repeat's one value.
+       const [w, h = 'auto'] = size.split(/\s+(?![^(]*\))/);
+@@ -1285,7 +1383,10 @@ function layersOf(
+       return;
+     }
+     const linear = /^linear-gradient\((.*)\)$/s.exec(image);
+-    if (!linear) return;
++    if (!linear) {
++      drop(nameOf(image));
++      return;
++    }
+     const args = splitTop(linear[1]);
+     let angle = 180;
+     const first = args[0] ?? '';
+@@ -1309,7 +1410,11 @@ function layersOf(
+         'to top left': 360 - corner,
+         'to left top': 360 - corner,
+       };
+-      if (!(first in sides)) return;
++      if (!(first in sides)) {
++        // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++        drop(`linear-gradient() ${first}`);
++        return;
++      }
+       angle = sides[first];
+       args.shift();
+     } else if (turn) {
+@@ -1325,7 +1430,11 @@ function layersOf(
+       const m = /^(.*?)(?:\s+(-?[\d.]+)%)?(?:\s+(-?[\d.]+)%)?$/s.exec(arg);
+       const colour = m && rgba(m[1]);
+       // A stop at a length rather than a percentage: not drawn.
+-      if (!m || !colour || /\d(px|em|rem|vh|vw)\b/.test(arg)) return;
++      if (!m || !colour || /\d(px|em|rem|vh|vw)\b/.test(arg)) {
++        // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++        drop('linear-gradient() with a stop at a length');
++        return;
++      }
+       stops.push({ ...colour, at: m[2] === undefined ? null : Number(m[2]) / 100 });
+       if (m[3] !== undefined) stops.push({ ...colour, at: Number(m[3]) / 100 });
+     }
+@@ -1384,6 +1493,8 @@ export function useAppPageArt() {
+     const shell = appBridge();
+     if (!shell || !appleTv()) return;
+     const html = document.documentElement;
++    // The theme background's line of the app menu's custom CSS not followed (`noteUnfollowed`).
++    const reader = ++nextReader;
+     const canvas = document.createElement('canvas');
+     canvas.width = 1;
+     canvas.height = 1;
+@@ -1441,8 +1552,13 @@ export function useAppPageArt() {
+       const page = document.querySelector<HTMLElement>(
+         "[data-ui='page-background']"
+       );
+-      const body = read(document.body);
+-      const background = page ? read(page, true) : null;
++      const { value: reads, dropped } = collecting(() => ({
++        body: read(document.body),
++        background: page ? read(page, true) : null,
++      }));
++      const { body, background } = reads;
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++      noteUnfollowed(reader, 'theme background', dropped);
+       // A body's layer that isn't `fixed` is drawn on the document, so it moves with the page: the app
+       // lays it the document's height and follows the scroll, each layer as its own attachment has it.
+       const scrolls = body.layers.some((layer) => !layer.fixed);
+@@ -1508,6 +1624,8 @@ export function useAppPageArt() {
+       cancelAnimationFrame(resized);
+       unsubscribe();
+       html.removeAttribute(PAGE_ART);
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
++      noteUnfollowed(reader, 'theme background', []);
+       shell.send({ type: 'tvos-page-art', id: ++id, body: null, page: null });
+     };
+   }, []);

@@ -1,0 +1,23 @@
+diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
+index 27de1eb..9ad5314 100644
+--- a/packages/web/src/lib/input/focus.ts
++++ b/packages/web/src/lib/input/focus.ts
+@@ -1186,7 +1186,18 @@ export function move(dir: Direction): boolean {
+   // loading as focus passed it, with nothing to stop on, and has drawn since (AIOStreamsTVOS).
+   if (back && near === back && (dir === 'up' || dir === 'down')) {
+     const between = nearest(within, from, dir);
++    // Up from a card under its own row's See all, which a Down into the row passed over, is See all
++    // rather than back to the row above (AIOStreamsTVOS).
+     if (
++      between &&
++      dir === 'up' &&
++      between.hasAttribute(UP_ONLY) &&
++      between.closest(GROUP)?.contains(from)
++    ) {
++      const at = rectOf(from);
++      const over = rectOf(between);
++      if (over.left < at.right && over.right > at.left) near = between;
++    } else if (
+       between &&
+       between !== back &&
+       !back.closest(GROUP)?.contains(between) &&

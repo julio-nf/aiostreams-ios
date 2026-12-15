@@ -1,0 +1,14 @@
+diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
+index 1635483..8bec462 100644
+--- a/packages/web/src/lib/hosts/shell/player.ts
++++ b/packages/web/src/lib/hosts/shell/player.ts
+@@ -57,7 +57,8 @@ let advanced: { itemId: string; sourceId: string } | null = null;
+ /** The engine that loaded last, which alone may stop the one player. */
+ let loadedBy: object | null = null;
+ 
+-const SUBTITLE_TYPES = ['srt', 'vtt', 'ass', 'ssa', 'sub', 'sup'];
++// What the Apple TV app (AIOStreamsTVOS) reads: not a .sub, which it would refuse once the page had taken it.
++const SUBTITLE_TYPES = ['srt', 'vtt', 'ass', 'ssa', 'sup'];
+ /** The apps list an added file under its name, cut to this length. */
+ const NAME_LENGTH = 200;
+ const INDEX_WAIT_MS = 12_000;

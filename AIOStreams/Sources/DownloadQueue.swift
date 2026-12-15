@@ -415,6 +415,8 @@ final class DownloadQueue: NSObject {
             self.saved.cellular.removeAll { $0 == id }
             self.speeds[id] = nil
             AppLog.info("downloads", "download \(id) done")
+            // As a download finishing does in the system's apps; nothing plays with the app away.
+            Haptics.shared.play("success")
             self.changed()
         }
     }

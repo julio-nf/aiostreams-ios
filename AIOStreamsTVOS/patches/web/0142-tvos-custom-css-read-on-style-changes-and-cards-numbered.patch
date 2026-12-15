@@ -1,0 +1,187 @@
+diff --git a/packages/web/src/components/media/media-row.tsx b/packages/web/src/components/media/media-row.tsx
+index 757e8d8ba..df2f909e2 100644
+--- a/packages/web/src/components/media/media-row.tsx
++++ b/packages/web/src/components/media/media-row.tsx
+@@ -222,9 +222,15 @@ function slideClass(width: string): string {
+ const Slide = React.memo(function Slide({
+   className,
+   fade,
++  index,
+   children,
+ }: {
+   className: string;
++  /**
++   * The card's place in the row, from 0, as `data-index`: a long row holds its undrawn cards in one
++   * box (`RowGap`), which `:nth-child` and CSS counters would count as one card (AIOStreamsTVOS).
++   */
++  index?: number;
+   /** Where the card is among those fading in. */
+   fade?: number;
+   children?: React.ReactNode;
+@@ -235,6 +241,7 @@ const Slide = React.memo(function Slide({
+       aria-roledescription="slide"
+       aria-hidden={children ? undefined : true}
+       data-ui="media-row-item"
++      data-index={index}
+       className={slideClass(className)}
+     >
+       {children && (
+@@ -543,6 +550,7 @@ export function MediaRow({
+             ...items.slice(range[0], range[1]).map((child, j) => (
+               <Slide
+                 key={range[0] + j}
++                index={range[0] + j}
+                 className={width}
+                 fade={fades(range[0] + j) ? range[0] + j : undefined}
+               >
+@@ -561,11 +569,16 @@ export function MediaRow({
+           ]
+         : items.map((child, i) =>
+             drawn(i) ? (
+-              <Slide key={i} className={width} fade={fades(i) ? i : undefined}>
++              <Slide
++                key={i}
++                index={i}
++                className={width}
++                fade={fades(i) ? i : undefined}
++              >
+                 {child}
+               </Slide>
+             ) : (
+-              <Slide key={i} className={width} />
++              <Slide key={i} index={i} className={width} />
+             )
+           )),
+     ...(!loading && loadingMore ? skeletons(4) : []),
+diff --git a/packages/web/src/components/shell/art-wash.tsx b/packages/web/src/components/shell/art-wash.tsx
+index 62e508ba1..f7d9ace91 100644
+--- a/packages/web/src/components/shell/art-wash.tsx
++++ b/packages/web/src/components/shell/art-wash.tsx
+@@ -3,6 +3,7 @@ import { cn } from '@aiostreams/ui/core/styling';
+ import { currentWash, subscribeWash, takeCut } from '@/lib/artwork/background';
+ import { WASH_H, WASH_W } from '@/lib/artwork/wash';
+ import { appBridge, appleTv } from '@/lib/hosts/shell/bridge';
++import { watchStyles } from '@/lib/hosts/shell/app-backdrop';
+ 
+ const FADE_MS = 600;
+ 
+@@ -75,7 +76,7 @@ function useAppWash(
+  * `display`, `visibility` and `opacity`, and its `background-color`; its picture's `display` and
+  * `opacity`, not its `visibility`, which is the page's own while the app draws the wash. Without
+  * custom CSS the box has no colour and both show whole, so the app draws as before. Read as the wash
+- * changes and each second, as a theme's CSS can come or change at any time, and sent when it
++ * changes and as the page's style sheets, root attributes or focus change (`watchStyles`), and sent when it
+  * differs; put back as the page has it by default once the app no longer draws the wash.
+  */
+ function useAppWashLook(
+@@ -133,10 +134,10 @@ function useAppWashLook(
+     };
+     checkNow.current = check;
+     check();
+-    const timer = window.setInterval(check, 1000);
++    const stopWatching = watchStyles(check);
+     return () => {
+       checkNow.current = null;
+-      clearInterval(timer);
++      stopWatching();
+       shell.send({
+         type: 'tvos-wash-look',
+         opacity: 1,
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index 42c0ccf7a..448326705 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -335,6 +335,63 @@ function lookOf(target: HTMLElement, art: HTMLElement): Look | null {
+ 
+ const sameLook = (a: Look, b: Look) => JSON.stringify(a) === JSON.stringify(b);
+ 
++/**
++ * Calls `check`, on the next frame however many come at once, whenever custom CSS may have changed
++ * what the page draws (AIOStreamsTVOS): a style sheet added, removed or edited (a theme, a community
++ * item, the server's CSS, upstream's own), the root's attributes changing (the settings themes key
++ * off), or focus moving (`:focus-within` and `:has()` rules); and every few seconds besides, for
++ * anything else, such as a theme's animation. Returns what stops it.
++ */
++export function watchStyles(check: () => void): () => void {
++  let frame = 0;
++  const soon = () => {
++    if (frame) return;
++    frame = requestAnimationFrame(() => {
++      frame = 0;
++      check();
++    });
++  };
++  const sheets = (nodes: NodeList) =>
++    Array.from(nodes).some(
++      (node) => node.nodeName === 'STYLE' || node.nodeName === 'LINK'
++    );
++  // Each style element's own text, which an edit to a theme changes in place.
++  const texts = new MutationObserver(soon);
++  const watchTexts = () => {
++    texts.disconnect();
++    for (const style of Array.from(document.querySelectorAll('style')))
++      texts.observe(style, {
++        childList: true,
++        characterData: true,
++        subtree: true,
++      });
++  };
++  const lists = new MutationObserver((records) => {
++    if (!records.some((r) => sheets(r.addedNodes) || sheets(r.removedNodes)))
++      return;
++    watchTexts();
++    soon();
++  });
++  lists.observe(document.head, { childList: true });
++  lists.observe(document.body, { childList: true });
++  const root = new MutationObserver(soon);
++  root.observe(document.documentElement, { attributes: true });
++  watchTexts();
++  document.addEventListener('focusin', soon, true);
++  document.addEventListener('focusout', soon, true);
++  const timer = window.setInterval(soon, 5000);
++  return () => {
++    cancelAnimationFrame(frame);
++    frame = 0;
++    texts.disconnect();
++    lists.disconnect();
++    root.disconnect();
++    document.removeEventListener('focusin', soon, true);
++    document.removeEventListener('focusout', soon, true);
++    clearInterval(timer);
++  };
++}
++
+ /**
+  * On an Apple TV, has the app draw `src` where `art`'s `frame` lies, within
+  * `art`, while `on`. Its edges fade out over `fade`, or with the artwork
+@@ -555,8 +612,9 @@ export function useAppBackdrop(
+       passive: true,
+     });
+     addEventListener('resize', later);
+-    // A theme's CSS can come or change at any time: read each second, and sent when it differs.
+-    const poll = window.setInterval(() => {
++    // A theme's CSS can come or change at any time: read again as the page's style sheets, root
++    // attributes or focus change (`watchStyles`), and sent when it differs.
++    const stopWatching = watchStyles(() => {
+       const el = art.current;
+       const target = el?.querySelector<HTMLElement>(
+         options.current.frameSelector
+@@ -564,7 +622,7 @@ export function useAppBackdrop(
+       if (!el || !target || options.current.hidden) return;
+       const now = lookOf(target, el);
+       if (now && !sameLook(now, look)) show();
+-    }, 1000);
++    });
+     // The second frame's callback runs once the first, with the page and its shades, is drawn.
+     firstFrame = requestAnimationFrame(() => {
+       firstFrame = requestAnimationFrame(() => {
+@@ -582,7 +640,7 @@ export function useAppBackdrop(
+       washes.disconnect();
+       document.removeEventListener('scroll', scrolled, { capture: true });
+       removeEventListener('resize', later);
+-      clearInterval(poll);
++      stopWatching();
+       unsubscribe();
+       hold(false);
+       // Already put away where the layout effect's cleanup ran first, as it does.

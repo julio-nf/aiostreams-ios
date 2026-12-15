@@ -1,0 +1,414 @@
+diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
+index 2b39ad5..c90e407 100644
+--- a/packages/web/src/app/settings/player.tsx
++++ b/packages/web/src/app/settings/player.tsx
+@@ -47,8 +47,10 @@ import {
+   VOLUME_STEPS,
+   CACHE_SIZES,
+   HDR_TONE_MAPS,
++  LIVE_REWIND_MINUTES,
+   type CacheSize,
+   type HdrToneMap,
++  type LiveRewindMinutes,
+   type PlayerBack,
+   type PlayerEngine,
+   type PipWindow,
+@@ -80,6 +82,7 @@ export function PlayerSection() {
+       {android && <LeavingCard />}
+       <ControlsCard />
+       <VideoCard />
++      {appleTv() && <LiveRewindCard />}
+       {host.name === 'desktop' && (
+         <SettingsCard name="mpv" title="mpv">
+           <SettingsRow
+@@ -607,6 +610,40 @@ function LiveUpscalingSwitch() {
+   );
+ }
+ 
++/**
++ * How far back the Apple TV app keeps a live channel to rewind into (`settings.video.liveRewind`,
++ * AIOStreamsTVOS), kept on this device, as the disk it takes is. In the app's own catalog (`tvText`).
++ */
++function LiveRewindCard() {
++  const [minutes, setMinutes] = useSetting(settings.video.liveRewind);
++  const label = (n: LiveRewindMinutes) =>
++    n === 0
++      ? t`Off`
++      : n === 60
++        ? tvText('liveRewind.hour')
++        : n === 120
++          ? tvText('liveRewind.twoHours')
++          : tvText('liveRewind.minutes', { n });
++  return (
++    <SettingsCard
++      name="live-tv"
++      title={tvText('liveRewind.card')}
++      holds="local"
++    >
++      <Select
++        label={tvText('liveRewind.label')}
++        help={tvText('liveRewind.help')}
++        options={LIVE_REWIND_MINUTES.map((n) => ({
++          value: String(n),
++          label: label(n),
++        }))}
++        value={String(minutes)}
++        onValueChange={(v) => setMinutes(Number(v) as LiveRewindMinutes)}
++      />
++    </SettingsCard>
++  );
++}
++
+ /**
+  * The Apple TV app's Dolby Vision Profile 7 FEL switch (`settings.video.dolbyVisionFel`, AIOStreamsTVOS).
+  * Shown only under the Dolby Vision switch, which it depends on. In the app's own catalog (`tvText`).
+diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
+index 83c2ee1..1635483 100644
+--- a/packages/web/src/lib/hosts/shell/player.ts
++++ b/packages/web/src/lib/hosts/shell/player.ts
+@@ -596,6 +596,8 @@ export function playerSettings() {
+       upscalingFullHD: video.upscalingFullHD.read(),
+       // Live channels upscaled, from the next one tuned to.
+       upscalingLive: video.upscalingLive.read(),
++      // How far back a live channel is kept to rewind into, in minutes, 0 for none.
++      liveRewindMinutes: video.liveRewind.read(),
+       // Subtitles drawn this bright, in percent, while an HDR or Dolby Vision video plays.
+       hdrSubtitleBrightness: settings.subtitle.hdrBrightness.read(),
+     }),
+diff --git a/packages/web/src/lib/hosts/shell/tvos-text.ts b/packages/web/src/lib/hosts/shell/tvos-text.ts
+index 436e5fd..5eca1da 100644
+--- a/packages/web/src/lib/hosts/shell/tvos-text.ts
++++ b/packages/web/src/lib/hosts/shell/tvos-text.ts
+@@ -45,6 +45,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Upscales 1080p films and shows to a 4K TV with Lanczos, sharper than the Apple TV\u0027s own scaling. HDR and Dolby Vision videos, live channels and trailers stay as they are. An upscaled 1080p video has no picture-in-picture and plays Dolby Digital Plus Atmos without its heights. Switching it during a video reopens the video where it is.",
+     "upscaling.liveLabel": "Upscale live channels",
+     "upscaling.liveHelp": "Upscales live channels below 1080p with the Apple TV\u0027s super resolution, from tvOS 26, and 1080p channels to a 4K TV with Lanczos. An upscaled channel has no picture-in-picture and plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too.",
++    "liveRewind.card": "Live TV",
++    "liveRewind.label": "Rewind",
++    "liveRewind.help": "How far back a channel can be rewound, from when you tuned to it. It takes space on this Apple TV, a quarter of what is free at most, so a channel with a high bitrate or a fuller Apple TV can keep less. Takes effect from the next channel you tune to.",
++    "liveRewind.minutes": "{n} minutes",
++    "liveRewind.hour": "1 hour",
++    "liveRewind.twoHours": "2 hours",
+   },
+   "ar": {
+     "row.seeAll": "عرض الكل",
+@@ -83,6 +89,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "يحسّن دقة الأفلام والمسلسلات بدقة 1080p لتناسب تلفزيون 4K باستخدام Lanczos، فتبدو أوضح من التكبير المدمج في Apple TV. تبقى فيديوهات HDR وDolby Vision والقنوات المباشرة والمقاطع الدعائية كما هي. لا يتوفر للفيديو المحسّن بدقة 1080p وضع صورة داخل صورة، ويُشغَّل Dolby Digital Plus Atmos بدون الارتفاعات. يؤدي تبديله أثناء الفيديو إلى إعادة فتحه من الموضع نفسه.",
+     "upscaling.liveLabel": "تحسين دقة القنوات المباشرة",
+     "upscaling.liveHelp": "يحسّن دقة القنوات المباشرة الأقل من 1080p باستخدام الدقة الفائقة في Apple TV، بدءًا من tvOS 26، ويكبّر قنوات 1080p لتناسب تلفزيون 4K باستخدام Lanczos. لا يتوفر للقناة المحسّنة وضع صورة داخل صورة، ويُشغَّل Dolby Digital Plus Atmos بدون الارتفاعات، وقد تُعرض ثوانيها الأولى قبل بدء التحسين. تبقى قنوات HDR كما هي. يسري من القناة التالية التي تنتقل إليها. وتتبعه برامج الإعادة أيضًا.",
++    "liveRewind.card": "البث المباشر",
++    "liveRewind.label": "الإرجاع",
++    "liveRewind.help": "إلى أي مدى يمكن إرجاع القناة منذ أن انتقلت إليها. يشغل ذلك مساحة على Apple TV هذا، ربع المساحة الفارغة على الأكثر، لذا قد تحتفظ القناة ذات معدل البت المرتفع أو Apple TV الأكثر امتلاءً بمدة أقل. يسري من القناة التالية التي تنتقل إليها.",
++    "liveRewind.minutes": "{n} دقيقة",
++    "liveRewind.hour": "ساعة واحدة",
++    "liveRewind.twoHours": "ساعتان",
+   },
+   "ca": {
+     "row.seeAll": "Mostra-ho tot",
+@@ -121,6 +133,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Augmenta la resolució de les pel·lícules i sèries 1080p per a un televisor 4K amb Lanczos, amb més nitidesa que l\u0027escalat de l\u0027Apple TV. Els vídeos HDR i Dolby Vision, els canals en directe i els tràilers es queden tal com són. Un vídeo 1080p ampliat no té imatge dins d\u0027imatge i reprodueix Dolby Digital Plus Atmos sense els canals d\u0027alçada. Canviar-ho durant un vídeo el torna a obrir on és.",
+     "upscaling.liveLabel": "Augmenta la resolució dels canals en directe",
+     "upscaling.liveHelp": "Augmenta la resolució dels canals en directe per sota de 1080p amb la superresolució de l\u0027Apple TV, a partir de tvOS 26, i els canals 1080p per a un televisor 4K amb Lanczos. Un canal ampliat no té imatge dins d\u0027imatge i reprodueix Dolby Digital Plus Atmos sense els canals d\u0027alçada, i els primers segons es poden reproduir abans que comenci l\u0027ampliació. Els canals HDR es queden tal com són. S\u0027aplica a partir del següent canal que sintonitzis. Els programes en diferit també segueixen aquest ajust.",
++    "liveRewind.card": "TV en directe",
++    "liveRewind.label": "Rebobinar",
++    "liveRewind.help": "Fins on es pot rebobinar un canal, des que el vas sintonitzar. Ocupa espai en aquest Apple TV, com a màxim una quarta part de l’espai lliure, així que un canal amb una taxa de bits alta o un Apple TV més ple en pot guardar menys. S’aplica a partir del següent canal que sintonitzis.",
++    "liveRewind.minutes": "{n} minuts",
++    "liveRewind.hour": "1 hora",
++    "liveRewind.twoHours": "2 hores",
+   },
+   "de": {
+     "row.seeAll": "Alle anzeigen",
+@@ -159,6 +177,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Skaliert 1080p-Filme und -Serien mit Lanczos auf einen 4K-Fernseher hoch, schärfer als die Skalierung des Apple TV. HDR- und Dolby-Vision-Videos, Live-Kanäle und Trailer bleiben unverändert. Ein hochskaliertes 1080p-Video hat kein Bild-in-Bild und spielt Dolby Digital Plus Atmos ohne Höhenkanäle ab. Wird es während eines Videos umgeschaltet, öffnet sich das Video an derselben Stelle neu.",
+     "upscaling.liveLabel": "Live-Kanäle hochskalieren",
+     "upscaling.liveHelp": "Skaliert Live-Kanäle unter 1080p mit der Superauflösung des Apple TV hoch, ab tvOS 26, und 1080p-Kanäle mit Lanczos auf einen 4K-Fernseher. Ein hochskalierter Kanal hat kein Bild-in-Bild und spielt Dolby Digital Plus Atmos ohne Höhenkanäle ab, und seine ersten Sekunden können laufen, bevor das Hochskalieren beginnt. HDR-Kanäle bleiben unverändert. Gilt ab dem nächsten Kanal, den du einschaltest. Catch-up-Sendungen folgen dieser Einstellung ebenfalls.",
++    "liveRewind.card": "Live-TV",
++    "liveRewind.label": "Zurückspulen",
++    "liveRewind.help": "Wie weit sich ein Sender zurückspulen lässt, ab dem Einschalten. Das belegt Platz auf diesem Apple TV, höchstens ein Viertel des freien Speichers, daher kann ein Sender mit hoher Bitrate oder ein volleres Apple TV weniger behalten. Gilt ab dem nächsten Sender, den du einschaltest.",
++    "liveRewind.minutes": "{n} Minuten",
++    "liveRewind.hour": "1 Stunde",
++    "liveRewind.twoHours": "2 Stunden",
+   },
+   "el": {
+     "row.seeAll": "Προβολή όλων",
+@@ -197,6 +221,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Αναβαθμίζει ταινίες και σειρές 1080p για τηλεόραση 4K με Lanczos, πιο καθαρά από την κλιμάκωση του Apple TV. Τα βίντεο HDR και Dolby Vision, τα ζωντανά κανάλια και τα τρέιλερ μένουν όπως είναι. Ένα αναβαθμισμένο βίντεο 1080p δεν έχει εικόνα μέσα σε εικόνα και παίζει το Dolby Digital Plus Atmos χωρίς τα ύψη. Η αλλαγή του κατά τη διάρκεια ενός βίντεο το ανοίγει ξανά από το ίδιο σημείο.",
+     "upscaling.liveLabel": "Αναβάθμιση ζωντανών καναλιών",
+     "upscaling.liveHelp": "Αναβαθμίζει ζωντανά κανάλια κάτω από 1080p με την υπερανάλυση του Apple TV, από το tvOS 26, και κανάλια 1080p για τηλεόραση 4K με Lanczos. Ένα αναβαθμισμένο κανάλι δεν έχει εικόνα μέσα σε εικόνα και παίζει το Dolby Digital Plus Atmos χωρίς τα ύψη, και τα πρώτα του δευτερόλεπτα μπορεί να παίξουν πριν ξεκινήσει η αναβάθμιση. Τα κανάλια HDR μένουν όπως είναι. Ισχύει από το επόμενο κανάλι που θα συντονίσεις. Τα προγράμματα catch-up ακολουθούν επίσης αυτή τη ρύθμιση.",
++    "liveRewind.card": "Ζωντανή TV",
++    "liveRewind.label": "Επαναφορά",
++    "liveRewind.help": "Πόσο πίσω μπορεί να γυρίσει ένα κανάλι, από τη στιγμή που το συντονίσατε. Καταλαμβάνει χώρο σε αυτό το Apple TV, το πολύ το ένα τέταρτο του ελεύθερου χώρου, οπότε ένα κανάλι με υψηλό ρυθμό bit ή ένα πιο γεμάτο Apple TV μπορεί να κρατήσει λιγότερο. Ισχύει από το επόμενο κανάλι που θα συντονίσετε.",
++    "liveRewind.minutes": "{n} λεπτά",
++    "liveRewind.hour": "1 ώρα",
++    "liveRewind.twoHours": "2 ώρες",
+   },
+   "es": {
+     "row.seeAll": "Ver todo",
+@@ -235,6 +265,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Escala las películas y series 1080p a un televisor 4K con Lanczos, con más nitidez que el escalado del Apple TV. Los videos HDR y Dolby Vision, los canales en directo y los tráileres se quedan como están. Un video 1080p escalado no tiene imagen en imagen y reproduce Dolby Digital Plus Atmos sin sus alturas. Cambiarlo durante un video lo vuelve a abrir donde está.",
+     "upscaling.liveLabel": "Escalar canales en directo",
+     "upscaling.liveHelp": "Escala los canales en directo por debajo de 1080p con la superresolución del Apple TV, desde tvOS 26, y los canales 1080p a un televisor 4K con Lanczos. Un canal escalado no tiene imagen en imagen y reproduce Dolby Digital Plus Atmos sin sus alturas, y sus primeros segundos pueden reproducirse antes de que empiece el escalado. Los canales HDR se quedan como están. Se aplica a partir del siguiente canal que sintonices. Los programas en diferido también siguen este ajuste.",
++    "liveRewind.card": "TV en directo",
++    "liveRewind.label": "Rebobinar",
++    "liveRewind.help": "Hasta dónde se puede rebobinar un canal desde que lo sintonizaste. Ocupa espacio en este Apple TV, como mucho una cuarta parte del espacio libre, así que un canal con una tasa de bits alta o un Apple TV más lleno puede guardar menos. Se aplica a partir del siguiente canal que sintonices.",
++    "liveRewind.minutes": "{n} minutos",
++    "liveRewind.hour": "1 hora",
++    "liveRewind.twoHours": "2 horas",
+   },
+   "fi": {
+     "row.seeAll": "Näytä kaikki",
+@@ -273,6 +309,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Skaalaa 1080p-elokuvat ja -sarjat 4K-televisioon Lanczos-menetelmällä, terävämmin kuin Apple TV:n oma skaalaus. HDR- ja Dolby Vision -videot, suorat kanavat ja trailerit pysyvät ennallaan. Skaalatulla 1080p-videolla ei ole kuva kuvassa -tilaa, ja Dolby Digital Plus Atmos toistetaan ilman korkeuskanavia. Asetuksen vaihtaminen videon aikana avaa videon uudelleen samasta kohdasta.",
+     "upscaling.liveLabel": "Skaalaa suorat kanavat",
+     "upscaling.liveHelp": "Skaalaa alle 1080p:n suorat kanavat Apple TV:n superresoluutiolla tvOS 26:sta alkaen ja 1080p-kanavat 4K-televisioon Lanczos-menetelmällä. Skaalatulla kanavalla ei ole kuva kuvassa -tilaa, Dolby Digital Plus Atmos toistetaan ilman korkeuskanavia, ja kanavan ensimmäiset sekunnit voivat näkyä ennen skaalauksen alkamista. HDR-kanavat pysyvät ennallaan. Tulee voimaan seuraavasta kanavasta, jolle vaihdat. Myös jälkikatselun ohjelmat noudattavat tätä asetusta.",
++    "liveRewind.card": "Suora TV",
++    "liveRewind.label": "Kelaus taaksepäin",
++    "liveRewind.help": "Kuinka pitkälle kanavaa voi kelata taaksepäin siitä, kun valitsit sen. Se vie tilaa tältä Apple TV:ltä, enintään neljäsosan vapaasta tilasta, joten suuren bittinopeuden kanava tai täydempi Apple TV voi säilyttää vähemmän. Tulee voimaan seuraavasta kanavasta, jolle vaihdat.",
++    "liveRewind.minutes": "{n} minuuttia",
++    "liveRewind.hour": "1 tunti",
++    "liveRewind.twoHours": "2 tuntia",
+   },
+   "fr": {
+     "row.seeAll": "Tout voir",
+@@ -311,6 +353,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Améliore la résolution des films et séries 1080p pour un téléviseur 4K avec Lanczos, plus nettement que la mise à l\u0027échelle de l\u0027Apple TV. Les vidéos HDR et Dolby Vision, les chaînes en direct et les bandes-annonces restent telles quelles. Une vidéo 1080p améliorée n\u0027a pas d\u0027incrustation d\u0027image et lit le Dolby Digital Plus Atmos sans ses canaux de hauteur. Le changer pendant une vidéo la rouvre là où elle en est.",
+     "upscaling.liveLabel": "Améliorer la résolution des chaînes en direct",
+     "upscaling.liveHelp": "Améliore la résolution des chaînes en direct sous 1080p avec la super-résolution de l\u0027Apple TV, à partir de tvOS 26, et des chaînes 1080p pour un téléviseur 4K avec Lanczos. Une chaîne améliorée n\u0027a pas d\u0027incrustation d\u0027image et lit le Dolby Digital Plus Atmos sans ses canaux de hauteur, et ses premières secondes peuvent passer avant que l\u0027amélioration commence. Les chaînes HDR restent telles quelles. S\u0027applique à partir de la prochaine chaîne que vous ouvrez. Les programmes en replay suivent aussi ce réglage.",
++    "liveRewind.card": "TV en direct",
++    "liveRewind.label": "Retour en arrière",
++    "liveRewind.help": "Jusqu’où une chaîne peut être rembobinée, depuis le moment où vous l’avez ouverte. Cela prend de la place sur cette Apple TV, au plus un quart de l’espace libre, donc une chaîne à débit élevé ou une Apple TV plus remplie peut en garder moins. S’applique à partir de la prochaine chaîne que vous ouvrez.",
++    "liveRewind.minutes": "{n} minutes",
++    "liveRewind.hour": "1 heure",
++    "liveRewind.twoHours": "2 heures",
+   },
+   "he": {
+     "row.seeAll": "הצג הכול",
+@@ -349,6 +397,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "מגדיל סרטים וסדרות ב-1080p לטלוויזיית 4K באמצעות Lanczos, חד יותר מההגדלה של Apple TV. סרטוני HDR ו-Dolby Vision, ערוצים חיים וטריילרים נשארים כפי שהם. לסרטון 1080p מוגדל אין תמונה בתוך תמונה, ו-Dolby Digital Plus Atmos מתנגן בלי ערוצי הגובה. החלפתו במהלך סרטון פותחת אותו מחדש מאותה נקודה.",
+     "upscaling.liveLabel": "הגדלת ערוצים חיים",
+     "upscaling.liveHelp": "מגדיל ערוצים חיים מתחת ל-1080p ברזולוציית העל של Apple TV, החל מ-tvOS 26, וערוצי 1080p לטלוויזיית 4K באמצעות Lanczos. לערוץ מוגדל אין תמונה בתוך תמונה, Dolby Digital Plus Atmos מתנגן בלי ערוצי הגובה, והשניות הראשונות שלו עשויות להתנגן לפני שההגדלה מתחילה. ערוצי HDR נשארים כפי שהם. חל מהערוץ הבא שתעבור אליו. גם תוכניות לצפייה חוזרת פועלות לפי הגדרה זו.",
++    "liveRewind.card": "טלוויזיה חיה",
++    "liveRewind.label": "הרצה לאחור",
++    "liveRewind.help": "עד כמה אפשר להריץ ערוץ לאחור, מהרגע שעברת אליו. זה תופס מקום ב־Apple TV הזה, לכל היותר רבע מהמקום הפנוי, כך שערוץ עם קצב סיביות גבוה או Apple TV מלא יותר עשוי לשמור פחות. חל מהערוץ הבא שתעבור אליו.",
++    "liveRewind.minutes": "{n} דקות",
++    "liveRewind.hour": "שעה אחת",
++    "liveRewind.twoHours": "שעתיים",
+   },
+   "id": {
+     "row.seeAll": "Lihat semua",
+@@ -387,6 +441,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Meningkatkan resolusi film dan serial 1080p ke TV 4K dengan Lanczos, lebih tajam daripada penskalaan bawaan Apple TV. Video HDR dan Dolby Vision, saluran langsung, dan trailer tetap apa adanya. Video 1080p yang ditingkatkan tidak memiliki gambar-dalam-gambar dan memutar Dolby Digital Plus Atmos tanpa kanal ketinggiannya. Mengubahnya saat video diputar akan membuka ulang video di posisi yang sama.",
+     "upscaling.liveLabel": "Tingkatkan resolusi saluran langsung",
+     "upscaling.liveHelp": "Meningkatkan resolusi saluran langsung di bawah 1080p dengan super resolusi Apple TV, mulai tvOS 26, dan saluran 1080p ke TV 4K dengan Lanczos. Saluran yang ditingkatkan tidak memiliki gambar-dalam-gambar dan memutar Dolby Digital Plus Atmos tanpa kanal ketinggiannya, dan detik-detik pertamanya bisa diputar sebelum peningkatan dimulai. Saluran HDR tetap apa adanya. Berlaku mulai saluran berikutnya yang Anda buka. Program siaran ulang juga mengikuti pengaturan ini.",
++    "liveRewind.card": "TV Langsung",
++    "liveRewind.label": "Putar mundur",
++    "liveRewind.help": "Seberapa jauh saluran bisa diputar mundur, sejak Anda membukanya. Ini memakai ruang di Apple TV ini, paling banyak seperempat dari ruang kosong, jadi saluran dengan bitrate tinggi atau Apple TV yang lebih penuh bisa menyimpan lebih sedikit. Berlaku mulai saluran berikutnya yang Anda buka.",
++    "liveRewind.minutes": "{n} menit",
++    "liveRewind.hour": "1 jam",
++    "liveRewind.twoHours": "2 jam",
+   },
+   "it": {
+     "row.seeAll": "Mostra tutto",
+@@ -425,6 +485,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Porta film e serie TV 1080p alla risoluzione di un televisore 4K con Lanczos, in modo più nitido del ridimensionamento dell\u0027Apple TV. I video HDR e Dolby Vision, i canali in diretta e i trailer restano come sono. Un video 1080p ingrandito non ha picture-in-picture e riproduce Dolby Digital Plus Atmos senza i canali di altezza. Cambiarlo durante un video lo riapre dal punto in cui si trova.",
+     "upscaling.liveLabel": "Upscaling dei canali in diretta",
+     "upscaling.liveHelp": "Porta i canali in diretta sotto i 1080p a una risoluzione maggiore con la super risoluzione dell\u0027Apple TV, da tvOS 26, e i canali 1080p alla risoluzione di un televisore 4K con Lanczos. Un canale ingrandito non ha picture-in-picture e riproduce Dolby Digital Plus Atmos senza i canali di altezza, e i suoi primi secondi possono essere riprodotti prima che inizi l\u0027upscaling. I canali HDR restano come sono. Si applica dal prossimo canale che sintonizzi. Anche i programmi in catch-up seguono questa impostazione.",
++    "liveRewind.card": "TV in diretta",
++    "liveRewind.label": "Riavvolgimento",
++    "liveRewind.help": "Fin dove si può riavvolgere un canale, da quando lo hai sintonizzato. Occupa spazio su questa Apple TV, al massimo un quarto dello spazio libero, quindi un canale con un bitrate alto o una Apple TV più piena può conservarne meno. Si applica dal prossimo canale che sintonizzi.",
++    "liveRewind.minutes": "{n} minuti",
++    "liveRewind.hour": "1 ora",
++    "liveRewind.twoHours": "2 ore",
+   },
+   "ms": {
+     "row.seeAll": "Lihat semua",
+@@ -463,6 +529,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Meningkatkan skala filem dan rancangan 1080p ke TV 4K dengan Lanczos, lebih tajam daripada penskalaan Apple TV sendiri. Video HDR dan Dolby Vision, saluran langsung dan treler kekal seperti asal. Video 1080p yang ditingkatkan tiada gambar dalam gambar dan memainkan Dolby Digital Plus Atmos tanpa saluran ketinggiannya. Menukarnya semasa video dimainkan akan membuka semula video di kedudukan yang sama.",
+     "upscaling.liveLabel": "Tingkatkan skala saluran langsung",
+     "upscaling.liveHelp": "Meningkatkan skala saluran langsung di bawah 1080p dengan resolusi super Apple TV, dari tvOS 26, dan saluran 1080p ke TV 4K dengan Lanczos. Saluran yang ditingkatkan tiada gambar dalam gambar dan memainkan Dolby Digital Plus Atmos tanpa saluran ketinggiannya, dan beberapa saat pertamanya mungkin dimainkan sebelum peningkatan bermula. Saluran HDR kekal seperti asal. Berkuat kuasa mulai saluran seterusnya yang anda buka. Rancangan tonton semula juga mengikut tetapan ini.",
++    "liveRewind.card": "TV Langsung",
++    "liveRewind.label": "Putar balik",
++    "liveRewind.help": "Sejauh mana saluran boleh diputar balik, sejak anda membukanya. Ia menggunakan ruang pada Apple TV ini, paling banyak suku daripada ruang kosong, jadi saluran dengan kadar bit tinggi atau Apple TV yang lebih penuh boleh menyimpan kurang. Berkuat kuasa mulai saluran seterusnya yang anda buka.",
++    "liveRewind.minutes": "{n} minit",
++    "liveRewind.hour": "1 jam",
++    "liveRewind.twoHours": "2 jam",
+   },
+   "nb": {
+     "row.seeAll": "Se alle",
+@@ -501,6 +573,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Oppskalerer 1080p-filmer og -serier til en 4K-TV med Lanczos, skarpere enn Apple TVs egen skalering. HDR- og Dolby Vision-videoer, direktekanaler og trailere forblir som de er. En oppskalert 1080p-video har ikke bilde-i-bilde og spiller Dolby Digital Plus Atmos uten høydekanalene. Endres det under en video, åpnes videoen igjen der den er.",
+     "upscaling.liveLabel": "Oppskaler direktekanaler",
+     "upscaling.liveHelp": "Oppskalerer direktekanaler under 1080p med Apple TVs superoppløsning, fra tvOS 26, og 1080p-kanaler til en 4K-TV med Lanczos. En oppskalert kanal har ikke bilde-i-bilde og spiller Dolby Digital Plus Atmos uten høydekanalene, og de første sekundene kan spilles før oppskaleringen starter. HDR-kanaler forblir som de er. Gjelder fra neste kanal du bytter til. Catch-up-programmer følger også denne innstillingen.",
++    "liveRewind.card": "Direkte-TV",
++    "liveRewind.label": "Spol tilbake",
++    "liveRewind.help": "Hvor langt en kanal kan spoles tilbake, fra du byttet til den. Det tar plass på denne Apple TV-en, høyst en fjerdedel av den ledige plassen, så en kanal med høy bitrate eller en fullere Apple TV kan beholde mindre. Gjelder fra neste kanal du bytter til.",
++    "liveRewind.minutes": "{n} minutter",
++    "liveRewind.hour": "1 time",
++    "liveRewind.twoHours": "2 timer",
+   },
+   "nl": {
+     "row.seeAll": "Alles bekijken",
+@@ -539,6 +617,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Schaalt 1080p-films en -series met Lanczos op naar een 4K-tv, scherper dan de eigen schaling van de Apple TV. HDR- en Dolby Vision-video\u0027s, livekanalen en trailers blijven zoals ze zijn. Een opgeschaalde 1080p-video heeft geen beeld-in-beeld en speelt Dolby Digital Plus Atmos af zonder de hoogtekanalen. Omschakelen tijdens een video opent de video opnieuw op dezelfde plek.",
+     "upscaling.liveLabel": "Livekanalen opschalen",
+     "upscaling.liveHelp": "Schaalt livekanalen onder 1080p op met de superresolutie van de Apple TV, vanaf tvOS 26, en 1080p-kanalen naar een 4K-tv met Lanczos. Een opgeschaald kanaal heeft geen beeld-in-beeld en speelt Dolby Digital Plus Atmos af zonder de hoogtekanalen, en de eerste seconden kunnen spelen voordat het opschalen begint. HDR-kanalen blijven zoals ze zijn. Geldt vanaf het volgende kanaal dat je kiest. Terugkijkprogramma\u0027s volgen deze instelling ook.",
++    "liveRewind.card": "Live-tv",
++    "liveRewind.label": "Terugspoelen",
++    "liveRewind.help": "Hoe ver je een zender kunt terugspoelen, vanaf het moment dat je hem opende. Dit neemt ruimte in op deze Apple TV, hooguit een kwart van de vrije ruimte, dus een zender met een hoge bitrate of een vollere Apple TV kan minder bewaren. Geldt vanaf de volgende zender die je kiest.",
++    "liveRewind.minutes": "{n} minuten",
++    "liveRewind.hour": "1 uur",
++    "liveRewind.twoHours": "2 uur",
+   },
+   "pl": {
+     "row.seeAll": "Zobacz wszystko",
+@@ -577,6 +661,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Skaluje filmy i seriale 1080p do telewizora 4K metodą Lanczos, ostrzej niż wbudowane skalowanie Apple TV. Filmy HDR i Dolby Vision, kanały na żywo i zwiastuny pozostają bez zmian. Przeskalowane wideo 1080p nie ma obrazu w obrazie i odtwarza Dolby Digital Plus Atmos bez kanałów wysokości. Przełączenie w trakcie filmu otwiera go ponownie w tym samym miejscu.",
+     "upscaling.liveLabel": "Skalowanie kanałów na żywo",
+     "upscaling.liveHelp": "Skaluje kanały na żywo poniżej 1080p za pomocą superrozdzielczości Apple TV, od tvOS 26, a kanały 1080p do telewizora 4K metodą Lanczos. Przeskalowany kanał nie ma obrazu w obrazie i odtwarza Dolby Digital Plus Atmos bez kanałów wysokości, a jego pierwsze sekundy mogą zostać odtworzone, zanim skalowanie się zacznie. Kanały HDR pozostają bez zmian. Działa od następnego kanału, który włączysz. Programy z archiwum (catch-up) również korzystają z tego ustawienia.",
++    "liveRewind.card": "TV na żywo",
++    "liveRewind.label": "Przewijanie wstecz",
++    "liveRewind.help": "Jak daleko można przewinąć kanał, od chwili jego włączenia. Zajmuje to miejsce na tym Apple TV, najwyżej jedną czwartą wolnego miejsca, więc kanał o wysokiej przepływności lub bardziej zapełniony Apple TV może zachować mniej. Działa od następnego kanału, który włączysz.",
++    "liveRewind.minutes": "{n} minut",
++    "liveRewind.hour": "1 godzina",
++    "liveRewind.twoHours": "2 godziny",
+   },
+   "pt": {
+     "row.seeAll": "Ver tudo",
+@@ -615,6 +705,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Aumenta a resolução de filmes e séries 1080p para um televisor 4K com Lanczos, com mais nitidez do que o redimensionamento da Apple TV. Os vídeos HDR e Dolby Vision, os canais em direto e os trailers ficam como estão. Um vídeo 1080p ampliado não tem imagem dentro de imagem e reproduz Dolby Digital Plus Atmos sem os canais de altura. Alterá-lo durante um vídeo reabre-o no mesmo ponto.",
+     "upscaling.liveLabel": "Aumentar a resolução dos canais em direto",
+     "upscaling.liveHelp": "Aumenta a resolução dos canais em direto abaixo de 1080p com a super-resolução da Apple TV, a partir do tvOS 26, e dos canais 1080p para um televisor 4K com Lanczos. Um canal ampliado não tem imagem dentro de imagem e reproduz Dolby Digital Plus Atmos sem os canais de altura, e os primeiros segundos podem ser reproduzidos antes de a ampliação começar. Os canais HDR ficam como estão. Aplica-se a partir do próximo canal que sintonizar. Os programas em diferido também seguem esta definição.",
++    "liveRewind.card": "TV em direto",
++    "liveRewind.label": "Recuar",
++    "liveRewind.help": "Até onde se pode recuar num canal, desde que o sintonizou. Ocupa espaço nesta Apple TV, no máximo um quarto do espaço livre, por isso um canal com uma taxa de bits elevada ou uma Apple TV mais cheia pode guardar menos. Aplica-se a partir do próximo canal que sintonizar.",
++    "liveRewind.minutes": "{n} minutos",
++    "liveRewind.hour": "1 hora",
++    "liveRewind.twoHours": "2 horas",
+   },
+   "pt-BR": {
+     "row.seeAll": "Ver tudo",
+@@ -653,6 +749,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Aumenta a resolução de filmes e séries 1080p para uma TV 4K com Lanczos, com mais nitidez que o redimensionamento da Apple TV. Vídeos HDR e Dolby Vision, canais ao vivo e trailers ficam como estão. Um vídeo 1080p ampliado não tem imagem em imagem e reproduz Dolby Digital Plus Atmos sem os canais de altura. Alterar durante um vídeo reabre o vídeo no mesmo ponto.",
+     "upscaling.liveLabel": "Aumentar a resolução dos canais ao vivo",
+     "upscaling.liveHelp": "Aumenta a resolução dos canais ao vivo abaixo de 1080p com a super-resolução da Apple TV, a partir do tvOS 26, e dos canais 1080p para uma TV 4K com Lanczos. Um canal ampliado não tem imagem em imagem e reproduz Dolby Digital Plus Atmos sem os canais de altura, e os primeiros segundos podem tocar antes de a ampliação começar. Canais HDR ficam como estão. Vale a partir do próximo canal que você sintonizar. Programas de catch-up também seguem esta configuração.",
++    "liveRewind.card": "TV ao vivo",
++    "liveRewind.label": "Voltar",
++    "liveRewind.help": "Até onde é possível voltar em um canal, desde que você o sintonizou. Isso ocupa espaço nesta Apple TV, no máximo um quarto do espaço livre, então um canal com taxa de bits alta ou uma Apple TV mais cheia pode guardar menos. Vale a partir do próximo canal que você sintonizar.",
++    "liveRewind.minutes": "{n} minutos",
++    "liveRewind.hour": "1 hora",
++    "liveRewind.twoHours": "2 horas",
+   },
+   "ro": {
+     "row.seeAll": "Vezi tot",
+@@ -691,6 +793,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Mărește rezoluția filmelor și serialelor 1080p pentru un televizor 4K cu Lanczos, mai clar decât scalarea proprie a Apple TV. Videoclipurile HDR și Dolby Vision, canalele live și trailerele rămân neschimbate. Un videoclip 1080p mărit nu are imagine în imagine și redă Dolby Digital Plus Atmos fără canalele de înălțime. Schimbarea în timpul unui videoclip îl redeschide din același loc.",
+     "upscaling.liveLabel": "Mărește rezoluția canalelor live",
+     "upscaling.liveHelp": "Mărește rezoluția canalelor live sub 1080p cu superrezoluția Apple TV, începând cu tvOS 26, și a canalelor 1080p pentru un televizor 4K cu Lanczos. Un canal mărit nu are imagine în imagine și redă Dolby Digital Plus Atmos fără canalele de înălțime, iar primele secunde pot rula înainte să înceapă mărirea. Canalele HDR rămân neschimbate. Se aplică de la următorul canal pe care îl deschizi. Și emisiunile catch-up urmează această setare.",
++    "liveRewind.card": "TV live",
++    "liveRewind.label": "Derulare înapoi",
++    "liveRewind.help": "Cât de mult poate fi derulat înapoi un canal, de când l-ai deschis. Ocupă spațiu pe acest Apple TV, cel mult un sfert din spațiul liber, așa că un canal cu o rată de biți mare sau un Apple TV mai plin poate păstra mai puțin. Se aplică de la următorul canal pe care îl deschizi.",
++    "liveRewind.minutes": "{n} minute",
++    "liveRewind.hour": "1 oră",
++    "liveRewind.twoHours": "2 ore",
+   },
+   "ru": {
+     "row.seeAll": "Показать все",
+@@ -729,6 +837,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Масштабирует фильмы и сериалы 1080p под 4K-телевизор методом Lanczos, чётче, чем встроенное масштабирование Apple TV. Видео HDR и Dolby Vision, прямые эфиры и трейлеры остаются без изменений. У масштабированного видео 1080p нет режима «картинка в картинке», а Dolby Digital Plus Atmos воспроизводится без каналов высоты. Переключение во время видео открывает его заново с того же места.",
+     "upscaling.liveLabel": "Масштабирование прямых эфиров",
+     "upscaling.liveHelp": "Масштабирует прямые эфиры ниже 1080p с помощью суперразрешения Apple TV, начиная с tvOS 26, а каналы 1080p под 4K-телевизор методом Lanczos. У масштабированного канала нет режима «картинка в картинке», Dolby Digital Plus Atmos воспроизводится без каналов высоты, а первые секунды могут идти до начала масштабирования. Каналы HDR остаются без изменений. Действует со следующего канала, который вы включите. Передачи из архива (catch-up) тоже используют этот параметр.",
++    "liveRewind.card": "Прямой эфир",
++    "liveRewind.label": "Перемотка назад",
++    "liveRewind.help": "Насколько далеко можно перемотать канал назад с момента его включения. Это занимает место на этом Apple TV, не больше четверти свободного, поэтому канал с высоким битрейтом или более заполненный Apple TV может хранить меньше. Действует со следующего канала, который вы включите.",
++    "liveRewind.minutes": "{n} минут",
++    "liveRewind.hour": "1 час",
++    "liveRewind.twoHours": "2 часа",
+   },
+   "sl": {
+     "row.seeAll": "Prikaži vse",
+@@ -767,6 +881,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Poveča filme in serije v 1080p na televizor 4K z metodo Lanczos, ostreje od lastnega povečevanja Apple TV. Videi HDR in Dolby Vision, kanali v živo in napovedniki ostanejo nespremenjeni. Povečan video 1080p nima slike v sliki in predvaja Dolby Digital Plus Atmos brez višinskih kanalov. Preklop med videom ga znova odpre na istem mestu.",
+     "upscaling.liveLabel": "Povečava kanalov v živo",
+     "upscaling.liveHelp": "Poveča kanale v živo pod 1080p s superločljivostjo Apple TV, od tvOS 26 naprej, kanale 1080p pa na televizor 4K z metodo Lanczos. Povečan kanal nima slike v sliki in predvaja Dolby Digital Plus Atmos brez višinskih kanalov, prve sekunde pa se lahko predvajajo, preden se povečava začne. Kanali HDR ostanejo nespremenjeni. Velja od naslednjega kanala, ki ga izberete. Tudi oddaje iz arhiva (catch-up) upoštevajo to nastavitev.",
++    "liveRewind.card": "TV v živo",
++    "liveRewind.label": "Previjanje nazaj",
++    "liveRewind.help": "Kako daleč nazaj je mogoče previti kanal, od trenutka, ko ste ga izbrali. To zavzame prostor na tem Apple TV, največ četrtino prostega, zato lahko kanal z visoko bitno hitrostjo ali bolj poln Apple TV ohrani manj. Velja od naslednjega kanala, ki ga izberete.",
++    "liveRewind.minutes": "{n} minut",
++    "liveRewind.hour": "1 ura",
++    "liveRewind.twoHours": "2 uri",
+   },
+   "sv": {
+     "row.seeAll": "Visa alla",
+@@ -805,6 +925,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "Skalar upp 1080p-filmer och -serier till en 4K-tv med Lanczos, skarpare än Apple TV:s egen skalning. HDR- och Dolby Vision-videor, livekanaler och trailers förblir som de är. En uppskalad 1080p-video har ingen bild-i-bild och spelar Dolby Digital Plus Atmos utan höjdkanalerna. Att ändra det under en video öppnar videon igen där den är.",
+     "upscaling.liveLabel": "Skala upp livekanaler",
+     "upscaling.liveHelp": "Skalar upp livekanaler under 1080p med Apple TV:s superupplösning, från tvOS 26, och 1080p-kanaler till en 4K-tv med Lanczos. En uppskalad kanal har ingen bild-i-bild och spelar Dolby Digital Plus Atmos utan höjdkanalerna, och de första sekunderna kan spelas innan uppskalningen börjar. HDR-kanaler förblir som de är. Gäller från nästa kanal du byter till. Catch-up-program följer också den här inställningen.",
++    "liveRewind.card": "Live-TV",
++    "liveRewind.label": "Spola tillbaka",
++    "liveRewind.help": "Hur långt en kanal kan spolas tillbaka, från att du bytte till den. Det tar plats på den här Apple TV:n, högst en fjärdedel av det lediga utrymmet, så en kanal med hög bithastighet eller en fullare Apple TV kan behålla mindre. Gäller från nästa kanal du byter till.",
++    "liveRewind.minutes": "{n} minuter",
++    "liveRewind.hour": "1 timme",
++    "liveRewind.twoHours": "2 timmar",
+   },
+   "tr": {
+     "row.seeAll": "Tümünü gör",
+@@ -843,6 +969,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "1080p film ve dizileri Lanczos ile 4K televizyona yükseltir; Apple TV\u0027nin kendi ölçeklemesinden daha nettir. HDR ve Dolby Vision videolar, canlı kanallar ve fragmanlar olduğu gibi kalır. Yükseltilmiş 1080p videoda resim içinde resim yoktur ve Dolby Digital Plus Atmos yükseklik kanalları olmadan oynatılır. Video sırasında değiştirmek videoyu aynı yerden yeniden açar.",
+     "upscaling.liveLabel": "Canlı kanalları yükselt",
+     "upscaling.liveHelp": "1080p\u0027nin altındaki canlı kanalları tvOS 26\u0027dan itibaren Apple TV\u0027nin süper çözünürlüğüyle, 1080p kanalları ise Lanczos ile 4K televizyona yükseltir. Yükseltilmiş kanalda resim içinde resim yoktur, Dolby Digital Plus Atmos yükseklik kanalları olmadan oynatılır ve ilk saniyeler yükseltme başlamadan önce oynayabilir. HDR kanallar olduğu gibi kalır. Açacağınız bir sonraki kanaldan itibaren geçerlidir. Geriye dönük izleme (catch-up) programları da bu ayarı izler.",
++    "liveRewind.card": "Canlı TV",
++    "liveRewind.label": "Geri sarma",
++    "liveRewind.help": "Bir kanalı açtığınız andan itibaren ne kadar geri sarabileceğiniz. Bu Apple TV’de yer kaplar, en fazla boş alanın dörtte biri kadar; bu yüzden yüksek bit hızlı bir kanal veya daha dolu bir Apple TV daha az tutabilir. Açacağınız bir sonraki kanaldan itibaren geçerlidir.",
++    "liveRewind.minutes": "{n} dakika",
++    "liveRewind.hour": "1 saat",
++    "liveRewind.twoHours": "2 saat",
+   },
+   "zh-Hans": {
+     "row.seeAll": "查看全部",
+@@ -881,6 +1013,12 @@ const TEXT = {
+     "upscaling.fullHdHelp": "使用 Lanczos 将 1080p 电影和剧集提升到 4K 电视的分辨率，比 Apple TV 自带的缩放更清晰。HDR 和 Dolby Vision 视频、直播频道和预告片保持原样。提升后的 1080p 视频不支持画中画，Dolby Digital Plus Atmos 播放时没有高度声道。在播放中切换会从当前位置重新打开视频。",
+     "upscaling.liveLabel": "提升直播频道分辨率",
+     "upscaling.liveHelp": "从 tvOS 26 起，使用 Apple TV 的超分辨率提升低于 1080p 的直播频道，并使用 Lanczos 将 1080p 频道提升到 4K 电视的分辨率。提升后的频道不支持画中画，Dolby Digital Plus Atmos 播放时没有高度声道，开始的几秒可能在提升生效前播放。HDR 频道保持原样。从你切换到的下一个频道开始生效。回看节目同样遵循此设置。",
++    "liveRewind.card": "直播电视",
++    "liveRewind.label": "回放",
++    "liveRewind.help": "从切换到频道起，频道可以回放多久。这会占用这台 Apple TV 的空间，最多为可用空间的四分之一，因此码率较高的频道或较满的 Apple TV 可能保留得更少。从你切换到的下一个频道开始生效。",
++    "liveRewind.minutes": "{n} 分钟",
++    "liveRewind.hour": "1 小时",
++    "liveRewind.twoHours": "2 小时",
+   },
+ } as const;
+ /* eslint-enable lingui/no-unlocalized-strings */
+diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
+index 3c9f570..72d857e 100644
+--- a/packages/web/src/lib/settings/index.ts
++++ b/packages/web/src/lib/settings/index.ts
+@@ -230,6 +230,10 @@ export const HDR_TONE_MAPS = [
+ ] as const;
+ export type HdrToneMap = (typeof HDR_TONE_MAPS)[number];
+ 
++/** How far back the Apple TV app keeps a live channel to rewind into, in minutes; 0 keeps none (AIOStreamsTVOS). */
++export const LIVE_REWIND_MINUTES = [0, 15, 30, 60, 120] as const;
++export type LiveRewindMinutes = (typeof LIVE_REWIND_MINUTES)[number];
++
+ /**
+  * What the Apple TV app's Top Shelf shows of Continue watching and Next up: their landscape
+  * pictures, the movies' and shows' posters, or nothing, which leaves the app's own image (AIOStreamsTVOS).
+@@ -832,6 +836,18 @@ export const settings = {
+       'off',
+       HDR_TONE_MAPS
+     ),
++    /**
++     * How far back the Apple TV app keeps a live channel from when it was tuned to, to rewind and fast
++     * forward in, in minutes, within the disk it can spare; 0 keeps none. This device's own, as the
++     * space is (AIOStreamsTVOS).
++     */
++    liveRewind: local(
++      device<LiveRewindMinutes>(
++        'aiostreams-web-video-live-rewind',
++        30,
++        LIVE_REWIND_MINUTES
++      )
++    ),
+     hdrOutput: device<boolean>('aiostreams-web-video-hdr-output', false),
+   },
+   audio: {

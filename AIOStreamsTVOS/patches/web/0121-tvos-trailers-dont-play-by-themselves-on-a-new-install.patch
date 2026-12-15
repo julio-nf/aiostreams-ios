@@ -1,0 +1,50 @@
+diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
+index 1be257b..9c608ec 100644
+--- a/packages/web/src/lib/settings/index.ts
++++ b/packages/web/src/lib/settings/index.ts
+@@ -1,7 +1,7 @@
+ import { HEADER_PRESETS } from '@aiostreams/core/src/utils/http/header-presets';
+ import { storage } from '@/lib/storage';
+ import { CACHE_CATEGORIES } from '@/lib/cache/store';
+-import { appBridge } from '@/lib/hosts/shell/bridge';
++import { appBridge, appleTv } from '@/lib/hosts/shell/bridge';
+ import {
+   readQuickFilterSettings,
+   type QuickFilterSettings,
+@@ -431,11 +431,33 @@ const segment = record(SEGMENT_TYPES, (type) =>
+   ])
+ );
+ 
+-// Off on touch screens, where nothing rests on a card.
++const trailerKey = (spot: TrailerSpot) =>
++  `aiostreams-web-interface-trailers-${spot}`;
++const TV_TRAILERS_MARK = 'aiostreams-web-tv-trailers-default';
++/** The servers an install has saved, which a new one has none of (lib/jellyfin/servers.ts). */
++const SAVED_SERVERS = 'aiostreams-web-servers';
++
++/**
++ * Trailers play by themselves on a TV only where chosen: off for a new install. They played by
++ * themselves before, so an install that already has a server saved when this first runs keeps
++ * them, each spot it hasn't set pinned on as it was (AIOStreamsTVOS). Run once, as the page loads,
++ * before any setting is read.
++ */
++function keepTvTrailersForOldInstalls(): void {
++  if (storage.get<boolean>(TV_TRAILERS_MARK) !== null) return;
++  storage.set(TV_TRAILERS_MARK, true);
++  if (!storage.get<unknown[]>(SAVED_SERVERS)?.length) return;
++  for (const spot of TRAILER_SPOTS)
++    if (storage.get<boolean>(trailerKey(spot)) === null)
++      storage.set(trailerKey(spot), true);
++}
++if (appleTv()) keepTvTrailersForOldInstalls();
++
++// Off on touch screens, where nothing rests on a card, and on a TV until chosen.
+ const trailer = record(TRAILER_SPOTS, (spot) =>
+   device<boolean>(
+-    `aiostreams-web-interface-trailers-${spot}`,
+-    () => onTv() || matchMedia('(hover: hover) and (pointer: fine)').matches
++    trailerKey(spot),
++    () => !onTv() && matchMedia('(hover: hover) and (pointer: fine)').matches
+   )
+ );
+ 

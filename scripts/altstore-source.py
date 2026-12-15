@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Writes the AltStore / SideStore source for the iPhone and iPad app, or with `tvos` last, the
 AltStore-format source for the Apple TV app, which tvOS sideloaders (ATVLoadly, FlareStore) read.
+The Apple TV app is Mickey's AIOStreamsTVOS (AIOStreamsTVOS/), built as the release's version from
+v1.4.4 on: its source lists the IPA at hand alone, with the version and build number it says inside.
 
     scripts/altstore-source.py RELEASES.json OWNER/REPO TAG IPA OUT.json [tvos]
 
@@ -14,8 +16,10 @@ the newest. Apple TV isn't listed: AltStore and SideStore install on iPhone and 
 
 import hashlib
 import json
+import plistlib
 import re
 import sys
+import zipfile
 
 FIRST = (0, 2, 10)
 MIN_OS = "18.0"
@@ -47,12 +51,13 @@ PLATFORMS = {
         "identifier": "io.github.aiostreams-ios.tv",
         "subtitle": "An unofficial Apple TV app for AIOStreams.",
         "description": (
-            "An unofficial native Apple TV app for AIOStreams, built to look and work like the official "
-            "apps, played through AetherEngine: HDR10, HDR10+, Dolby Vision and Atmos, Live TV with a "
-            "guide and catch-up, watch parties, Top Shelf and more. Not affiliated with AIOStreams or "
-            "AetherEngine."
+            "An unofficial Apple TV app for AIOStreams by mickey2266: the AIOStreams web app on tvOS, "
+            "playing through AetherEngine, so tvOS does what it does for its own apps: Match Content's "
+            "HDR10, HLG and Dolby Vision modes, and Dolby Atmos. It uses private tvOS APIs, so it can't "
+            "go on the App Store. Not affiliated with AIOStreams or AetherEngine."
         ),
-        "screenshots": ("tv-home", "tv-show", "tv-movie", "tv-player"),
+        "icon": "AIOStreamsTVOS/altstore/icon.png",
+        "screenshots": (),
         # Top Shelf shares what's on with the app through this App Group.
         "entitlements": ["com.apple.security.application-groups"],
         "privacy": {
@@ -91,6 +96,13 @@ def plain(notes):
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
+def bundle_of(ipa):
+    """The app's Info.plist in the IPA: its version and build number."""
+    with zipfile.ZipFile(ipa) as archive:
+        name = next(n for n in archive.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n))
+        return plistlib.loads(archive.read(name))
+
+
 def main():
     releases_path, repo, tag, ipa, out = sys.argv[1:6]
     platform = PLATFORMS[sys.argv[6] if len(sys.argv) > 6 else "ios"]
@@ -101,7 +113,21 @@ def main():
     current = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
     versions = []
-    for release in releases_from(releases_path):
+    if platform is PLATFORMS["tvos"]:
+        info = bundle_of(ipa)
+        number = tuple(int(part) for part in info["CFBundleShortVersionString"].split("."))
+        release = next((r for r in releases_from(releases_path) if r.get("tag_name") == tag), {})
+        versions.append((number, {
+            "version": info["CFBundleShortVersionString"],
+            "buildVersion": info["CFBundleVersion"],
+            "date": release.get("published_at") or release.get("created_at"),
+            "localizedDescription": plain(release.get("body")),
+            "downloadURL": f"https://github.com/{repo}/releases/download/{tag}/{ASSET}",
+            "size": current["size"],
+            "sha256": current["sha256"],
+            "minOSVersion": MIN_OS,
+        }))
+    for release in ([] if versions else releases_from(releases_path)):
         number = version_of(release.get("tag_name"))
         if release.get("draft") or release.get("prerelease") or not number or number < FIRST:
             continue
@@ -122,12 +148,13 @@ def main():
         versions.append((number, entry))
     versions.sort(key=lambda pair: pair[0], reverse=True)
 
+    icon = f"{raw}/{platform.get('icon', 'AIOStreams/Assets.xcassets/AppIcon.appiconset/icon-1024.png')}"
     source = {
         "name": platform["source"],
         "identifier": platform["identifier"],
         "subtitle": platform["subtitle"],
         "website": f"https://github.com/{repo}",
-        "iconURL": f"{raw}/AIOStreams/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+        "iconURL": icon,
         "tintColor": TINT,
         "apps": [
             {
@@ -136,7 +163,7 @@ def main():
                 "developerName": "aiostreams-ios",
                 "subtitle": "Your AIOStreams server, played through AetherEngine.",
                 "localizedDescription": platform["description"],
-                "iconURL": f"{raw}/AIOStreams/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+                "iconURL": icon,
                 "tintColor": TINT,
                 "category": "entertainment",
                 "screenshots": [

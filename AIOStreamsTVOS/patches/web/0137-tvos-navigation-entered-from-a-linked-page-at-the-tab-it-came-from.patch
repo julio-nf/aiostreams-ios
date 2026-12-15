@@ -1,0 +1,75 @@
+diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
+index 658423006..0ea42e3e3 100644
+--- a/packages/web/src/lib/input/focus.ts
++++ b/packages/web/src/lib/input/focus.ts
+@@ -870,7 +870,17 @@ function acrossHeader(from: HTMLElement, dir: Direction): HTMLElement | null {
+ 
+ function enterAt(box: HTMLElement): HTMLElement | null {
+   const named = box.querySelectorAll<HTMLElement>(box.dataset.navEnter!);
+-  return [...named].find((el) => canFocus(el)) ?? null;
++  const found = [...named].find((el) => canFocus(el));
++  if (found) return found;
++  // A page a link opened has no entry of its own in a TV's navigation: it's entered at the one for
++  // the page the link was in, rather than the one nearest (return.ts's data-nav-origin, AIOStreamsTVOS).
++  const origin = document.documentElement.dataset.navOrigin;
++  if (!origin) return null;
++  return (
++    [...box.querySelectorAll<HTMLElement>('[data-ui=nav-item]')].find(
++      (el) => el.dataset.name === origin && canFocus(el)
++    ) ?? null
++  );
+ }
+ 
+ /** How far a box must scroll to show `rect` with some room around it. */
+diff --git a/packages/web/src/lib/input/return.ts b/packages/web/src/lib/input/return.ts
+index 299e61317..f1e36bf86 100644
+--- a/packages/web/src/lib/input/return.ts
++++ b/packages/web/src/lib/input/return.ts
+@@ -120,6 +120,19 @@ function find(spot: Spot): HTMLElement | null {
+ /** Whether each history entry was opened from a link in a page, rather than from a navigation. */
+ const linked = new Map<string, boolean>();
+ let shownByLink = false;
++/**
++ * For each history entry a link opened, the navigation's entry (its data-name) for the page the
++ * links began from: the one current on the page the link was in, or, from a page itself opened by a
++ * link, the one that page had. A TV's navigation is entered there from such a page, which has no entry
++ * of its own, rather than at the one nearest (`data-nav-origin` on the root, AIOStreamsTVOS).
++ */
++const origins = new Map<string, string | null>();
++const navCurrent = () =>
++  [
++    ...document.querySelectorAll<HTMLElement>(
++      '[data-ui=nav-item][aria-current=page][data-name]'
++    ),
++  ].find((el) => el.getClientRects().length)?.dataset.name ?? null;
+ 
+ /**
+  * Whether the page shown was opened from a link in another page, such as a row's See all: Back
+@@ -202,8 +215,15 @@ export function returnFocus(router: AnyRouter): () => void {
+   watcher.observe(document.body, { childList: true, subtree: true });
+   // Whether the move being made leaves from a link, which a redirect's own move keeps.
+   let byLink = false;
++  /** The navigation's entry the move being made began from, when it leaves from a link. */
++  let fromTab: string | null = null;
+   const leave = router.subscribe('onBeforeNavigate', ({ fromLocation }) => {
+     byLink = !!onPage?.isConnected && !onPage.closest('[data-nav-back]');
++    fromTab = byLink
++      ? (navCurrent() ??
++        (fromLocation ? origins.get(keyOf(fromLocation)) : null) ??
++        null)
++      : null;
+     if (!fromLocation) return;
+     if (!usingKeys()) spots.delete(keyOf(fromLocation));
+     // A redirect as the next page opens leaves again, after the page is gone.
+@@ -217,6 +237,11 @@ export function returnFocus(router: AnyRouter): () => void {
+       const entry = keyOf(toLocation);
+       if (!linked.has(entry)) linked.set(entry, byLink);
+       shownByLink = linked.get(entry) ?? false;
++      if (!origins.has(entry)) origins.set(entry, byLink ? fromTab : null);
++      const origin = shownByLink ? origins.get(entry) : null;
++      const root = document.documentElement;
++      if (origin && root.hasAttribute('data-tv')) root.dataset.navOrigin = origin;
++      else delete root.dataset.navOrigin;
+       cancelAnimationFrame(frame);
+       const spot = spots.get(keyOf(toLocation));
+       if (!spot && !usingKeys()) return;

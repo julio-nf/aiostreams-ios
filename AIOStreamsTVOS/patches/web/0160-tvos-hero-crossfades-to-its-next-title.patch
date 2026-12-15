@@ -1,0 +1,39 @@
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index 461b1228..390f3a9c 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -868,6 +868,13 @@ export function useAppBackdrop(
+     const html = document.documentElement;
+     let asked: string | null = null;
+     let drawn = false;
++    /**
++     * The app has drawn art for this backdrop. The next source then fades in over it, as upstream's
++     * `Backdrops` stacks a new layer over the last for 700 ms; only the first comes in from nothing
++     * (`quick`). Sent as `quick` until the new source was drawn, the hero's turn to its next title cut
++     * to it instead (AIOStreamsTVOS).
++     */
++    let shownOnce = false;
+     /**
+      * The page has drawn a frame since this mounted. Home shown again, kept mounted under the
+      * title page, has no entrance and is laid out and painted anew, which takes a while: asked in
+@@ -978,7 +985,7 @@ export function useAppBackdrop(
+         pageWidth: innerWidth * scale,
+         // Where the page was scrolled to as it measured, which the app follows the scroll from.
+         scrollY: (document.scrollingElement?.scrollTop ?? 0) * scale,
+-        quick: !drawn,
++        quick: !shownOnce,
+         // Custom CSS hiding or fading the art, and rounding its box (`lookOf`).
+         opacity: look.opacity,
+         corners: {
+@@ -1046,7 +1053,10 @@ export function useAppBackdrop(
+         setFailedSrc(message.src);
+         return;
+       }
+-      if (message.drawn && message.src === asked) drawn = true;
++      if (message.drawn && message.src === asked) {
++        drawn = true;
++        shownOnce = true;
++      }
+     });
+     // A box scrolled inside the page carries the art where the app can't follow: told each frame.
+     const scrolled = (e: Event) => {

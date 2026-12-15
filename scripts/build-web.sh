@@ -27,6 +27,16 @@ git -C "$src" apply --3way "$here/web/ios-host.patch"
   pnpm -F @aiostreams/web build:standalone
 )
 
+# The build doesn't type-check, so a patch that merges into code declaring a name twice still
+# builds, into a bundle that fails to parse and leaves the app on its logo. Every script must parse.
+for js in $(find "$src/packages/web/dist-standalone" -name '*.js'); do
+  node --check "$js" 2>/dev/null || node --input-type=module --check < "$js" 2>/dev/null || {
+    echo "error: $js doesn't parse:" >&2
+    node --input-type=module --check < "$js" 2>&1 | head -5 >&2
+    exit 1
+  }
+done
+
 rm -rf "$out"
 mkdir -p "$out"
 cp -R "$src/packages/web/dist-standalone/." "$out/"

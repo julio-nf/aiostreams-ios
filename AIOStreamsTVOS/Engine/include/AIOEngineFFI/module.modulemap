@@ -1,0 +1,4 @@
+module AIOEngineFFI {
+    header "aio_engine.h"
+    export *
+}

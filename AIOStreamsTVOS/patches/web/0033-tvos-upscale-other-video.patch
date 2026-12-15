@@ -1,0 +1,78 @@
+diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
+index 986d35b..d0014fd 100644
+--- a/packages/web/src/app/settings/player.tsx
++++ b/packages/web/src/app/settings/player.tsx
+@@ -481,6 +481,7 @@ function VideoCard() {
+           onValueChange={setUpscaling}
+         />
+       )}
++      {appleTv() && <OtherUpscalingSwitch />}
+       {info?.superResolution && (
+         <Switch
+           side="right"
+@@ -548,6 +549,23 @@ function VideoCard() {
+   );
+ }
+ 
++/**
++ * The Apple TV app's upscaling of everything else (`settings.video.upscalingOther`, AIOStreamsTVOS).
++ * In English only, as the help above.
++ */
++function OtherUpscalingSwitch() {
++  const [other, setOther] = useSetting(settings.video.upscalingOther);
++  return (
++    <Switch
++      side="right"
++      label="Upscale other video"
++      help="Upscales films and shows that aren't anime with the Apple TV's super resolution, below 1080p, from tvOS 26: older and lower-resolution videos look sharper, though faces and fine detail can look smoothed. HDR and Dolby Vision videos, videos about as large as the screen, live channels and trailers stay as they are. Switching it during a video reopens the video where it is."
++      value={other}
++      onValueChange={setOther}
++    />
++  );
++}
++
+ const videoOutputs = (output: VideoOutput): { label: string; help: string } =>
+   ({
+     mpv: {
+diff --git a/packages/web/src/lib/playback/upscaling.ts b/packages/web/src/lib/playback/upscaling.ts
+index 8ae6a20..16f93ee 100644
+--- a/packages/web/src/lib/playback/upscaling.ts
++++ b/packages/web/src/lib/playback/upscaling.ts
+@@ -1,6 +1,7 @@
+ import React from 'react';
+ import { useItem } from '@/lib/jellyfin/queries';
+ import { settings } from '@/lib/settings';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+ 
+ // eslint-disable-next-line lingui/no-unlocalized-strings -- Jellyfin's names
+@@ -26,8 +27,15 @@ export function onUpscalingChange(listener: () => void): () => void {
+   return () => listeners.delete(listener);
+ }
+ 
++/**
++ * The Apple TV app also has a setting of its own for what isn't anime, which its player upscales with
++ * the Apple TV's super resolution (AIOStreamsTVOS). Everywhere else only anime is upscaled.
++ */
+ export const upscalingOn = () =>
+-  picked ?? (anime && settings.video.upscaling.read());
++  picked ??
++  (anime
++    ? settings.video.upscaling.read()
++    : appleTv() && settings.video.upscalingOther.read());
+ 
+ export function pickUpscaling(on: boolean): void {
+   picked = on;
+diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
+index 4407aed..af6b518 100644
+--- a/packages/web/src/lib/settings/index.ts
++++ b/packages/web/src/lib/settings/index.ts
+@@ -761,6 +761,8 @@ export const settings = {
+     ),
+     gpuSubtitles: device<boolean>('aiostreams-web-video-gpu-subtitles', true),
+     upscaling: device<boolean>('aiostreams-web-video-upscaling', false),
++    /** The Apple TV app's upscaling of everything that isn't anime (AIOStreamsTVOS). */
++    upscalingOther: device<boolean>('aiostreams-web-video-upscaling-other', false),
+     superResolution: device<boolean>(
+       'aiostreams-web-video-super-resolution',
+       false

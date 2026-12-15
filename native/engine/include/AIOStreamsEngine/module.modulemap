@@ -1,0 +1,4 @@
+module AIOStreamsEngine {
+    header "aiostreams_engine.h"
+    export *
+}

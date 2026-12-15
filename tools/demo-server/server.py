@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A stand-in for an AIOStreams server, for screenshots: the Jellyfin API calls the apps make,
-answered from a made-up catalogue whose artwork art.py draws, so the pictures show no one's
-films, servers or accounts.
+answered from a catalogue of real films and shows that anyone may show (public domain, or the
+Blender Foundation's Creative Commons open movies), so the pictures show no one's servers or
+accounts. Their artwork is in artwork/ (fetch-artwork.py), credited in CREDITS.md.
 
     python3 tools/demo-server/server.py [--port 8096] [--video demo.mp4]
 
@@ -28,55 +29,73 @@ TICKS = 10_000_000
 # name, colour of their initial's circle
 USERS = [("Alex", (194, 181, 228)), ("Jordan", (184, 222, 242)), ("Sam", (255, 216, 224)), ("Kids", (210, 242, 214))]
 
-PALETTES = {
-    "aurora": ((10, 14, 40), (40, 110, 120), (170, 255, 200), [(20, 40, 60), (12, 24, 40), (6, 12, 22)]),
-    "dusk": ((40, 20, 70), (240, 120, 90), (255, 220, 150), [(70, 30, 60), (40, 18, 40), (20, 10, 24)]),
-    "desert": ((90, 140, 200), (250, 200, 140), (255, 245, 210), [(210, 140, 80), (170, 100, 60), (120, 70, 40)]),
-    "ocean": ((10, 40, 80), (60, 150, 190), (230, 245, 255), [(20, 70, 110), (12, 50, 85), (6, 30, 60)]),
-    "ember": ((40, 8, 10), (220, 90, 40), (255, 200, 120), [(90, 20, 20), (55, 12, 14), (25, 6, 8)]),
-    "pastel": ((120, 100, 180), (250, 190, 210), (255, 250, 230), [(170, 120, 170), (130, 90, 140), (90, 60, 100)]),
-    "neon": ((8, 6, 30), (70, 20, 120), (255, 80, 200), [(30, 10, 60), (18, 6, 40), (8, 2, 20)]),
-    "forest": ((20, 50, 40), (140, 190, 150), (250, 240, 200), [(30, 80, 50), (20, 55, 35), (10, 30, 20)]),
-    "storm": ((30, 35, 45), (110, 120, 140), (220, 225, 235), [(50, 55, 65), (35, 38, 48), (18, 20, 28)]),
-    "teal": ((5, 40, 45), (40, 160, 150), (220, 255, 245), [(15, 70, 70), (8, 48, 50), (4, 26, 30)]),
-}
-
+# Real titles that anyone may show: films in the public domain and the Blender Foundation's open
+# movies (Creative Commons). Their pictures are in artwork/, credited in CREDITS.md; the summaries
+# are written here.
+# name, year, artwork, genres, rating, official rating, minutes, cast, overview
 MOVIES = [
-    ("Northern Lights", 2025, "aurora", True, ["Drama", "Adventure"], 8.1, "PG-13", 128,
-     "A glaciologist and her estranged brother cross the Arctic in winter to finish their late father's last survey."),
-    ("The Last Lighthouse", 2024, "dusk", False, ["Mystery", "Thriller"], 7.4, "PG-13", 112,
-     "When the light on a remote island goes dark, the new keeper finds the logbook ends mid-sentence."),
-    ("Desert Bloom", 2025, "desert", False, ["Drama"], 7.8, "PG", 104,
-     "A botanist returns to the town she left to save the one garden that never stopped growing."),
-    ("Tidewater", 2023, "ocean", False, ["Thriller"], 6.9, "R", 97,
-     "A storm, a stranded ferry and twelve strangers who all have a reason to be on board."),
-    ("Ember Valley", 2026, "ember", False, ["Action", "Adventure"], 7.2, "PG-13", 121,
-     "Two rival firefighting crews have one night to hold the line above their hometown."),
-    ("Paper Moons", 2024, "pastel", True, ["Comedy", "Romance"], 7.6, "PG", 99,
-     "An origami artist and a planetarium guide keep meeting at the same late-night bus stop."),
-    ("Static", 2025, "neon", True, ["Science Fiction"], 7.0, "R", 109,
-     "A radio engineer starts receiving tomorrow's broadcasts and can't stop listening."),
-    ("Evergreen", 2026, "forest", False, ["Family", "Adventure"], 7.9, "PG", 95,
-     "Three siblings follow a hand-drawn map into the oldest forest in the county."),
+    ("Sintel", 2010, "sintel", ["Animation", "Fantasy", "Adventure"], 7.4, "PG", 15,
+     ["Halina Reijn", "Thom Hoffman"],
+     "A young woman searches a frozen, hostile world for the baby dragon she once nursed back to health, "
+     "and learns too late what the years have made of him."),
+    ("Big Buck Bunny", 2008, "bbb", ["Animation", "Comedy", "Family"], 6.4, "G", 10, [],
+     "A gentle giant of a rabbit has his perfect spring morning spoiled by three bullying rodents, "
+     "and decides to teach them a lesson."),
+    ("Tears of Steel", 2012, "tos", ["Science Fiction", "Action"], 6.0, "PG-13", 12,
+     ["Derek de Lint", "Sergio Hasselbaink", "Rogier Schippers", "Vanja Rukavina", "Denise Rebergen"],
+     "In a future Amsterdam overrun by machines, a band of scientists stages one moment from the past "
+     "again, hoping to undo the breakup that started it all."),
+    ("Cosmos Laundromat", 2015, "cosmos", ["Animation", "Fantasy", "Comedy"], 7.0, "PG", 12,
+     ["Pierre Bokma", "Reinout Scholten van Aschat"],
+     "On a bleak island, a despairing sheep named Franck is offered a way out by a fast-talking "
+     "salesman: any life he likes, one after another."),
+    ("Night of the Living Dead", 1968, "notld", ["Horror", "Thriller"], 7.8, "NR", 96,
+     ["Duane Jones", "Judith O'Dea", "Karl Hardman", "Marilyn Eastman", "Keith Wayne"],
+     "Strangers board themselves up in a Pennsylvania farmhouse as the recently dead rise and close in, "
+     "and the night turns them against each other."),
+    ("Charade", 1963, "charade", ["Comedy", "Mystery", "Romance"], 7.8, "NR", 113,
+     ["Cary Grant", "Audrey Hepburn", "Walter Matthau", "James Coburn", "George Kennedy"],
+     "Back in Paris to find her husband murdered and his fortune missing, a widow is shadowed by three "
+     "of his old comrades, and by a charming stranger she can't quite trust."),
+    ("His Girl Friday", 1940, "friday", ["Comedy", "Romance"], 7.8, "NR", 92,
+     ["Cary Grant", "Rosalind Russell", "Ralph Bellamy"],
+     "A hard-charging editor has one day to win back his star reporter, who happens to be his ex-wife "
+     "and is about to remarry, with one last front-page story."),
+    ("The General", 1926, "general", ["Comedy", "Action", "Adventure"], 8.1, "NR", 78,
+     ["Buster Keaton", "Marion Mack"],
+     "A railroad engineer chases his stolen locomotive, and the woman he loves, deep behind enemy lines."),
+    ("Sherlock Jr.", 1924, "sherlock", ["Comedy", "Action"], 8.2, "NR", 45,
+     ["Buster Keaton", "Kathryn McGuire", "Joe Keaton"],
+     "A projectionist who dreams of being a detective is framed for a theft, then falls asleep and "
+     "walks straight into the film he's showing."),
+    ("Nosferatu", 1922, "nosferatu", ["Horror", "Fantasy"], 7.8, "NR", 94,
+     ["Max Schreck", "Gustav von Wangenheim", "Greta Schröder"],
+     "An estate agent travels to the Carpathians to sell a house to the reclusive Count Orlok, who has "
+     "his eye on more than the property."),
 ]
 
+# name, year, artwork, genres, rating, official rating, minutes an episode, cast,
+# episodes (name, artwork), overview
 SHOWS = [
-    ("Signal & Noise", 2025, "teal", False, ["Science Fiction", "Drama"], 8.4, "TV-14", 2,
-     ["Carrier", "Interference", "Handshake", "Dead Air", "Feedback", "Bandwidth"],
-     "A small observatory picks up a pattern in the noise, and the town around it starts to change."),
-    ("Harbour Lights", 2024, "storm", True, ["Crime", "Drama"], 7.7, "TV-MA", 1,
-     ["Low Tide", "The Ferryman", "Moorings", "Undertow", "Squall", "Safe Harbour"],
-     "A detective transferred to a fishing town finds every case leads back to the same pier."),
-    ("The Quiet Year", 2026, "pastel", False, ["Drama", "Comedy"], 8.0, "TV-PG", 1,
-     ["January", "Thaw", "Long Weekend", "Open House", "Heatwave", "First Frost"],
-     "A year in the life of a family who move to a village where nothing ever happens. Almost."),
-    ("Orbit", 2023, "neon", True, ["Science Fiction"], 7.5, "TV-14", 1,
-     ["Launch", "Apogee", "Drift", "Blackout", "Reentry", "Splashdown"],
-     "Six strangers wake on a station that should have been decommissioned years ago."),
+    ("Caminandes", 2013, "caminandes", ["Animation", "Comedy", "Family"], 7.3, "TV-Y", 3, [],
+     [("Llama Drama", "caminandes-1"), ("Gran Dillama", "caminandes-2"), ("Llamigos", "caminandes-3")],
+     "Koro the llama is always trying to get to the other side of something in Patagonia: a road, "
+     "a fence, a penguin with the last berry."),
+    ("Bonanza", 1959, "bonanza", ["Western", "Drama"], 7.4, "TV-PG", 49,
+     ["Lorne Greene", "Pernell Roberts", "Dan Blocker", "Michael Landon"],
+     [("A Rose for Lotta", None), ("Death on Sun Mountain", None), ("The Newcomers", None),
+      ("The Paiute War", None), ("Enter Mark Twain", None), ("The Julia Bulette Story", None)],
+     "Ben Cartwright and his three very different sons run the Ponderosa, a thousand-square-mile ranch "
+     "by Lake Tahoe, and keep the peace in Virginia City."),
 ]
 
-CAST = ["Mara Ellison", "Theo Achebe", "Ines Calloway", "Ruben Vasquez", "June Okafor", "Felix Brandt"]
-ROLES = ["Lead", "Supporting", "Supporting", "Guest", "Guest", "Guest"]
+# Collections, as AIOStreams makes them, with landscape art: name, artwork, members.
+COLLECTIONS = [
+    ("Blender Open Movies", "sintel", ["Sintel", "Big Buck Bunny", "Tears of Steel", "Cosmos Laundromat"]),
+    ("Buster Keaton", "general", ["The General", "Sherlock Jr."]),
+    ("Cary Grant", "charade", ["Charade", "His Girl Friday"]),
+    ("Silent Horror", "nosferatu", ["Nosferatu"]),
+]
 
 
 def make_id(*parts):
@@ -84,11 +103,14 @@ def make_id(*parts):
 
 
 ITEMS = {}
-ART = {}  # id -> (palette, seed, night, title)
+# id -> (primary picture, backdrop picture), by their names in artwork/
+ART = {}
+# A collection's id -> its titles' ids
+MEMBERS = {}
+LIBRARY = {"Movie": make_id("view", "movies"), "Series": make_id("view", "shows"), "BoxSet": make_id("view", "collections")}
 
 
-def _base(item_id, name, kind, year, palette, night, genres, rating, official, minutes, overview, seed):
-    ART[item_id] = (palette, seed, night, name)
+def _base(item_id, name, kind, year, genres, rating, official, minutes, overview, cast):
     return {
         "Id": item_id,
         "Name": name,
@@ -103,66 +125,78 @@ def _base(item_id, name, kind, year, palette, night, genres, rating, official, m
         "RunTimeTicks": minutes * 60 * TICKS,
         "ImageTags": {"Primary": "p1", "Logo": "l1", "Thumb": "t1"},
         "BackdropImageTags": ["b1"],
+        "PrimaryImageAspectRatio": 2 / 3,
         "Taglines": [],
-        "People": [
-            {"Id": make_id("person", n), "Name": n, "Role": r, "Type": "Actor"} for n, r in zip(CAST, ROLES)
-        ],
-        "IsFolder": kind in ("Series", "Season"),
+        "People": [{"Id": make_id("person", n), "Name": n, "Role": "", "Type": "Actor"} for n in cast],
+        "IsFolder": kind in ("Series", "Season", "BoxSet"),
         "MediaType": "Video" if kind in ("Movie", "Episode") else None,
         "LocationType": "FileSystem",
         "UserData": {"PlaybackPositionTicks": 0, "PlayedPercentage": 0, "Played": False, "IsFavorite": False},
     }
 
 
-for i, (name, year, palette, night, genres, rating, official, minutes, overview) in enumerate(MOVIES):
-    item = _base(make_id("movie", name), name, "Movie", year, palette, night, genres, rating, official, minutes, overview, i + 1)
-    item["ParentId"] = make_id("view", "movies")
+for name, year, key, genres, rating, official, minutes, cast, overview in MOVIES:
+    item = _base(make_id("movie", name), name, "Movie", year, genres, rating, official, minutes, overview, cast)
+    item["ParentId"] = LIBRARY["Movie"]
+    ART[item["Id"]] = (f"{key}-poster", f"{key}-backdrop")
     ITEMS[item["Id"]] = item
 
-for i, (name, year, palette, night, genres, rating, official, seasons, titles, overview) in enumerate(SHOWS):
-    show = _base(make_id("show", name), name, "Series", year, palette, night, genres, rating, official, 48, overview, 100 + i)
-    show["ParentId"] = make_id("view", "shows")
-    show["Status"] = "Continuing"
-    show["UserData"]["UnplayedItemCount"] = seasons * len(titles)
+for i, (name, year, key, genres, rating, official, minutes, cast, episodes, overview) in enumerate(SHOWS):
+    show = _base(make_id("show", name), name, "Series", year, genres, rating, official, minutes, overview, cast)
+    show["ParentId"] = LIBRARY["Series"]
+    show["Status"] = "Ended"
+    show["UserData"]["UnplayedItemCount"] = len(episodes)
+    ART[show["Id"]] = (f"{key}-poster", f"{key}-backdrop")
     ITEMS[show["Id"]] = show
-    for s in range(1, seasons + 1):
-        season = dict(_base(make_id("season", name, str(s)), f"Season {s}", "Season", year, palette, night, genres, rating, official, 0, "", 200 + i * 10 + s))
-        season.update({"SeriesId": show["Id"], "SeriesName": name, "IndexNumber": s, "ParentId": show["Id"]})
-        ITEMS[season["Id"]] = season
-        for e, title in enumerate(titles, start=1):
-            episode = _base(make_id("ep", name, str(s), str(e)), title, "Episode", year, palette, night or e % 2 == 0, genres,
-                            round(rating - 0.4 + (e % 4) * 0.2, 1), official, 44 + e % 5,
-                            f"Episode {e} of season {s}. {overview}", 1000 + i * 100 + s * 10 + e)
-            episode.update({
-                "SeriesId": show["Id"], "SeriesName": name, "SeasonId": season["Id"], "SeasonName": season["Name"],
-                "IndexNumber": e, "ParentIndexNumber": s, "ParentId": season["Id"],
-                "ParentBackdropItemId": show["Id"], "ParentBackdropImageTags": ["b1"],
-                "ParentLogoItemId": show["Id"], "ParentLogoImageTag": "l1",
-                "SeriesPrimaryImageTag": "p1",
-                "ImageTags": {"Primary": "p1"}, "BackdropImageTags": [],
-            })
-            # The first show's first season is watched to episode 3, which is half done.
-            if i == 0 and s == 1 and e <= 2:
-                episode["UserData"].update({"Played": True, "PlayedPercentage": 100})
-            if i == 0 and s == 1 and e == 3:
-                episode["UserData"].update({"PlaybackPositionTicks": 21 * 60 * TICKS, "PlayedPercentage": 46})
-            ITEMS[episode["Id"]] = episode
+    season = _base(make_id("season", name, "1"), "Season 1", "Season", year, genres, rating, official, 0, "", [])
+    season.update({"SeriesId": show["Id"], "SeriesName": name, "IndexNumber": 1, "ParentId": show["Id"]})
+    ART[season["Id"]] = ART[show["Id"]]
+    ITEMS[season["Id"]] = season
+    for e, (title, still) in enumerate(episodes, start=1):
+        episode = _base(make_id("ep", name, "1", str(e)), title, "Episode", year, genres,
+                        round(rating - 0.3 + (e % 3) * 0.2, 1), official, minutes,
+                        f"Episode {e} of {name}. {overview}", [])
+        episode.update({
+            "SeriesId": show["Id"], "SeriesName": name, "SeasonId": season["Id"], "SeasonName": season["Name"],
+            "IndexNumber": e, "ParentIndexNumber": 1, "ParentId": season["Id"],
+            "ParentBackdropItemId": show["Id"], "ParentBackdropImageTags": ["b1"],
+            "ParentLogoItemId": show["Id"], "ParentLogoImageTag": "l1",
+            "SeriesPrimaryImageTag": "p1", "PrimaryImageAspectRatio": 16 / 9,
+            "ImageTags": {"Primary": "p1"}, "BackdropImageTags": [],
+        })
+        ART[episode["Id"]] = (still or f"{key}-backdrop", f"{key}-backdrop")
+        ITEMS[episode["Id"]] = episode
 
-# Some of the catalogue is under way, watched or a favourite.
+for name, key, members in COLLECTIONS:
+    box = _base(make_id("collection", name), name, "BoxSet", None, [], None, None, 0, "", [])
+    box.update({"ParentId": LIBRARY["BoxSet"], "PrimaryImageAspectRatio": 16 / 9, "ChildCount": len(members)})
+    del box["ProductionYear"], box["PremiereDate"], box["CommunityRating"], box["OfficialRating"]
+    box["ImageTags"] = {"Primary": "p1", "Thumb": "t1"}
+    ART[box["Id"]] = (f"{key}-backdrop", f"{key}-backdrop")
+    ITEMS[box["Id"]] = box
+    MEMBERS[box["Id"]] = [make_id("movie", m) for m in members]
+
+# Some of the catalogue is under way, watched or a favourite. Caminandes is watched up to the
+# middle of its second episode.
 _movie = lambda n: ITEMS[make_id("movie", n)]
-_movie("Northern Lights")["UserData"].update({"PlaybackPositionTicks": 72 * 60 * TICKS, "PlayedPercentage": 56})
-_movie("Paper Moons")["UserData"].update({"PlaybackPositionTicks": 31 * 60 * TICKS, "PlayedPercentage": 31})
-_movie("Desert Bloom")["UserData"].update({"Played": True, "PlayedPercentage": 100, "IsFavorite": True})
-_movie("Static")["UserData"]["IsFavorite"] = True
-ITEMS[make_id("show", "Signal & Noise")]["UserData"]["IsFavorite"] = True
+_episode = lambda show, e: ITEMS[make_id("ep", show, "1", str(e))]
+_movie("Sintel")["UserData"].update({"PlaybackPositionTicks": 8 * 60 * TICKS, "PlayedPercentage": 56})
+_movie("Charade")["UserData"].update({"PlaybackPositionTicks": 35 * 60 * TICKS, "PlayedPercentage": 31})
+_movie("Big Buck Bunny")["UserData"].update({"Played": True, "PlayedPercentage": 100, "IsFavorite": True})
+_movie("The General")["UserData"]["IsFavorite"] = True
+_episode("Caminandes", 1)["UserData"].update({"Played": True, "PlayedPercentage": 100})
+_episode("Caminandes", 2)["UserData"].update({"PlaybackPositionTicks": 75 * TICKS, "PlayedPercentage": 46})
+ITEMS[make_id("show", "Caminandes")]["UserData"].update({"IsFavorite": True, "UnplayedItemCount": 2})
 
 VIEWS = [
-    {"Id": make_id("view", "movies"), "Name": "Movies", "Type": "CollectionFolder", "CollectionType": "movies",
+    {"Id": LIBRARY["Movie"], "Name": "Movies", "Type": "CollectionFolder", "CollectionType": "movies",
      "ServerId": SERVER_ID, "IsFolder": True, "ImageTags": {}, "BackdropImageTags": []},
-    {"Id": make_id("view", "shows"), "Name": "Shows", "Type": "CollectionFolder", "CollectionType": "tvshows",
+    {"Id": LIBRARY["Series"], "Name": "Shows", "Type": "CollectionFolder", "CollectionType": "tvshows",
+     "ServerId": SERVER_ID, "IsFolder": True, "ImageTags": {}, "BackdropImageTags": []},
+    {"Id": LIBRARY["BoxSet"], "Name": "Collections", "Type": "CollectionFolder", "CollectionType": "boxsets",
      "ServerId": SERVER_ID, "IsFolder": True, "ImageTags": {}, "BackdropImageTags": []},
 ]
-VIEW_TYPES = {VIEWS[0]["Id"]: "Movie", VIEWS[1]["Id"]: "Series"}
+VIEW_TYPES = {view_id: kind for kind, view_id in LIBRARY.items()}
 
 CONFIGURATION = {
     "AudioLanguagePreference": "eng",
@@ -258,7 +292,9 @@ def query_items(q):
     pool = list(ITEMS.values())
     types = get("IncludeItemTypes")
     parent = get("ParentId")
-    if parent in VIEW_TYPES:
+    if parent in MEMBERS:
+        pool = [ITEMS[i] for i in MEMBERS[parent]]
+    elif parent in VIEW_TYPES:
         types = types or VIEW_TYPES[parent]
         pool = [i for i in pool if i.get("ParentId") == parent]
     elif parent:
@@ -279,22 +315,19 @@ def query_items(q):
     return pool[start:start + limit]
 
 
+ARTWORK = Path(__file__).parent / "artwork"
+
+
 @lru_cache(maxsize=None)
-def image(item_id, kind, max_w):
+def image(item_id, kind):
     if kind == "avatar":
         index = next((n for n, (name, _) in enumerate(USERS) if make_id("user", name) == item_id), 0)
         return art.jpeg(art.avatar(*USERS[index]))
-    palette_name, seed, night, title = ART.get(item_id) or ("storm", 1, False, "Demo")
-    palette = PALETTES[palette_name]
+    item = ITEMS.get(item_id, {})
     if kind == "logo":
-        img = art.logo(title)
-        return art.png(img)
-    if kind == "primary":
-        item = ITEMS.get(item_id, {})
-        if item.get("Type") == "Episode":
-            return art.jpeg(art.backdrop(palette, seed, night, 1280, 720))
-        return art.jpeg(art.poster(title, palette, seed, night))
-    return art.jpeg(art.backdrop(palette, seed, night))
+        return art.png(art.logo(item.get("Name", "Demo")))
+    primary, backdrop = ART.get(item_id, ("sintel-poster", "sintel-backdrop"))
+    return (ARTWORK / f"{primary if kind == 'primary' else backdrop}.jpg").read_bytes()
 
 
 def person_image(person_id):
@@ -405,11 +438,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, person_image(item_id), "image/jpeg")
             if kind == "thumb":
                 kind = "backdrop"
-            body = image(item_id, kind, 0)
+            body = image(item_id, kind)
             return self._send(200, body, "image/png" if kind == "logo" else "image/jpeg")
         m = re.fullmatch(r"/users/([0-9a-z]+)/images/primary", lower)
         if m:
-            return self._send(200, image(m.group(1), "avatar", 0), "image/jpeg")
+            return self._send(200, image(m.group(1), "avatar"), "image/jpeg")
         if lower.startswith("/displaypreferences/"):
             return self._json({"Id": "aiostreams-web", "CustomPrefs": {"saved": "1"}})
         if lower == "/aiostreams/history":

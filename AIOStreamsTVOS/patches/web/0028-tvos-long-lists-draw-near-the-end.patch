@@ -1,0 +1,32 @@
+diff --git a/packages/web/src/components/media/near-cell.tsx b/packages/web/src/components/media/near-cell.tsx
+index 7c46a54..fab44bb 100644
+--- a/packages/web/src/components/media/near-cell.tsx
++++ b/packages/web/src/components/media/near-cell.tsx
+@@ -1,9 +1,16 @@
+ import React from 'react';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { ScrollRoot, watch } from '@/hooks/use-in-view';
++import { currentHost } from '@/lib/hosts';
+ 
+-// eslint-disable-next-line lingui/no-unlocalized-strings -- a root margin
+-const DRAWN_MARGIN = '100% 0px';
++/**
++ * How far past the screen cells are drawn. A TV draws less: a held key's
++ * scroll still mounts a row before it's in sight, and the page's process
++ * there has little memory to spare (AIOStreamsTVOS).
++ */
++const drawnMargin = () =>
++  // eslint-disable-next-line lingui/no-unlocalized-strings -- root margins
++  currentHost().tv ? '60% 0px' : '100% 0px';
+ 
+ /**
+  * A cell of a long list or grid, drawing what it holds only near the screen,
+@@ -43,7 +50,7 @@ export function NearCell({
+   React.useEffect(() => {
+     const el = box.current;
+     if (!el) return;
+-    return watch(el, root, DRAWN_MARGIN, (entry) => {
++    return watch(el, root, drawnMargin(), (entry) => {
+       // Measured only while it holds its content, not an estimate.
+       const h = entry.boundingClientRect.height;
+       if (drawn.current && h > 0) height.current = h;

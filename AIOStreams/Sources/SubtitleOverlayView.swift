@@ -18,6 +18,8 @@ struct SubtitleLook: Equatable {
     var forceStyle = false
     /// Percent of the height from the top where the bottom line sits.
     var position: Double = 100
+    /// The page's Brightness over HDR video, in percent: how bright subtitles are drawn over HDR video.
+    var hdrBrightness: Double = 100
 
     /// mpv's `sub-font-size` default, at 720 lines.
     static let baseFontSize = 55.0
@@ -36,6 +38,7 @@ struct SubtitleLook: Equatable {
         box = json["box"] as? Bool ?? false
         forceStyle = (json["override"] as? String) == "force"
         position = JSON.number(json["position"]) ?? 100
+        hdrBrightness = min(max(JSON.number(json["hdrBrightness"]) ?? 100, 0), 100)
     }
 
     /// The page's font names, as iOS knows them.
@@ -63,6 +66,19 @@ final class SubtitleOverlayView: UIView {
             setNeedsDisplay()
         }
     }
+    /// Whether the playing video is HDR (HDR10, HDR10+, HLG or Dolby Vision), which `look.hdrBrightness` dims for.
+    private var hdrVideo = false {
+        didSet { if hdrVideo != oldValue { setNeedsDisplay() } }
+    }
+
+    /**
+     * What each colour is multiplied by: the page's Brightness over HDR video while the video is HDR, 1
+     * otherwise. White text at the SDR white the screen maps the page to can glare against a dark HDR
+     * picture. The percent of the gamma-encoded values, as the web player and the Apple TV app scale their
+     * subtitles' colours, so a setting dims as much here as there.
+     */
+    private var dimming: CGFloat { hdrVideo ? CGFloat(look.hdrBrightness / 100) : 1 }
+
     /// Seconds the subtitles show later than the file says.
     var delay: Double = 0 { didSet { refresh() } }
     /// Off while the page's mini player or a menu covers the picture.
@@ -137,6 +153,13 @@ final class SubtitleOverlayView: UIView {
             self.chooseASS(engine)
         }
         .store(in: &bag)
+        // The video's dynamic range, which can settle after the first picture (a late HDR10+ or Dolby
+        // Vision label), for Brightness over HDR video.
+        engine.$videoFormat
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] format in self?.hdrVideo = format != .sdr }
+            .store(in: &bag)
         engine.$fontAttachments
             .receive(on: DispatchQueue.main)
             .sink { [weak self] fonts in
@@ -230,6 +253,20 @@ final class SubtitleOverlayView: UIView {
     }
 
     override func draw(_ rect: CGRect) {
+        drawSubtitles()
+        // Over HDR video, everything drawn (text, its box and outline, pictures, libass's frame) dims to the
+        // page's Brightness over HDR video: black at the rest of the way, only where something is drawn,
+        // scales each colour and keeps its transparency.
+        let factor = dimming
+        guard factor < 1, let context = UIGraphicsGetCurrentContext() else { return }
+        context.saveGState()
+        context.setBlendMode(.sourceAtop)
+        context.setFillColor(UIColor.black.withAlphaComponent(1 - factor).cgColor)
+        context.fill(rect)
+        context.restoreGState()
+    }
+
+    private func drawSubtitles() {
         if ass != nil {
             // libass draws the whole frame, placed on the picture as the script asks.
             if let frame = assFrame {

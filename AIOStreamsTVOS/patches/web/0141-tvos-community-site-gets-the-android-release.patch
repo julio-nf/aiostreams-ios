@@ -1,0 +1,24 @@
+diff --git a/packages/web/src/lib/community/index.ts b/packages/web/src/lib/community/index.ts
+index e87392476..94c59e723 100644
+--- a/packages/web/src/lib/community/index.ts
++++ b/packages/web/src/lib/community/index.ts
+@@ -1,5 +1,5 @@
+ import { currentHost } from '@/lib/hosts';
+-import { appBridge } from '@/lib/hosts/shell/bridge';
++import { appBridge, appleTv } from '@/lib/hosts/shell/bridge';
+ import { useServerInfo } from '@/lib/jellyfin/server-info';
+ 
+ export interface CommunityCard {
+@@ -31,7 +31,11 @@ export interface CheckResult {
+ export function appTag(serverTag: string | null): string | null {
+   const bridge = appBridge();
+   if (bridge) {
+-    return `${bridge.platform === 'android' ? 'android' : 'desktop'}-v${bridge.version}`;
++    // The Apple TV app poses as the Android TV app, with a version of its own the site can't compare
++    // with Android's: it sends the Android release its web code ships in, set at build time, where the
++    // build has one (AIOStreamsTVOS).
++    const version = appleTv() && __APP_VERSION__ ? __APP_VERSION__ : bridge.version;
++    return `${bridge.platform === 'android' ? 'android' : 'desktop'}-v${version}`;
+   }
+   const host = currentHost().name;
+   if ((host === 'webos' || host === 'tizen') && __APP_VERSION__) {

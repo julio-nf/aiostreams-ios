@@ -1,0 +1,14 @@
+diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
+index e4a0b1e..0c1d963 100644
+--- a/packages/web/src/app/settings/player.tsx
++++ b/packages/web/src/app/settings/player.tsx
+@@ -287,7 +287,8 @@ function PlayerCard() {
+           onValueChange={(v) => setQuality(Number(v))}
+         />
+       )}
+-      {shellHost() && own && (
++      {/* The Apple TV app always buffers as Automatic, whatever this says (AIOStreamsTVOS). */}
++      {shellHost() && own && !appleTv() && (
+         <Select
+           label={t`Cache size`}
+           help={t`How much of the video the player holds in memory: ahead, to ride out a slow connection, and behind, to seek back at once. Automatic sizes it from this device's memory.`}

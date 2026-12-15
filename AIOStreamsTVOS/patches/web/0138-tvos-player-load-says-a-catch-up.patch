@@ -1,0 +1,14 @@
+diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
+index 8bec4629a..d1553f380 100644
+--- a/packages/web/src/lib/hosts/shell/player.ts
++++ b/packages/web/src/lib/hosts/shell/player.ts
+@@ -151,6 +151,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+       durationMs: played.source.RunTimeTicks
+         ? played.source.RunTimeTicks / 10_000
+         : undefined,
++      // A guide programme played as an item is a catch-up from its channel's archive, which the Apple TV
++      // app upscales as a channel rather than as a video (AIOStreamsTVOS).
++      catchUp: !append && file?.item.Type === 'Program',
+       live,
+       append,
+       audioLanguages: audioCodes(prefs, played.source),

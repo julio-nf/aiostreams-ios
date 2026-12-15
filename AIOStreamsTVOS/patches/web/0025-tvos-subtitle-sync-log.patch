@@ -1,0 +1,65 @@
+diff --git a/packages/web/src/lib/playback/subtitle-timing.ts b/packages/web/src/lib/playback/subtitle-timing.ts
+index 38978a4..cd1320b 100644
+--- a/packages/web/src/lib/playback/subtitle-timing.ts
++++ b/packages/web/src/lib/playback/subtitle-timing.ts
+@@ -13,6 +13,7 @@ import {
+   SUBTITLE_DELAY_LIMIT_MS,
+ } from '@/lib/subtitles/delay';
+ import { useLatest } from '@/hooks/use-latest';
++import { appLog } from '@/lib/hosts/shell/bridge';
+ import type {
+   PlayerController,
+   PlayerState,
+@@ -147,6 +148,31 @@ export function useSubtitleTiming({
+     [syncing, waiting, tracks, lang, index]
+   );
+ 
++  /* eslint-disable lingui/no-unlocalized-strings -- the Apple TV app's own log, untranslated (AIOStreamsTVOS) */
++  // Why an added subtitle is synced or not, into the app's report.
++  const syncNote =
++    !shown || !(shownServer || shownTrack?.external)
++      ? null
++      : !engine.watchLines
++        ? 'the player gives no line times'
++        : waiting
++          ? "waiting for the file's subtitle index"
++          : reference
++            ? `matching against track ${reference}`
++            : `no full text or PGS subtitle of the file's own to match against (${
++                tracks
++                  .filter((t) => t.type === 'subtitle' && !t.external)
++                  .map(
++                    (t) =>
++                      `${t.id} ${t.codec ?? 'no codec'} ${t.lang ?? 'no language'}${t.forced ? ' forced' : ''}${t.title ? ` "${t.title}"` : ''}`
++                  )
++                  .join(', ') || 'none'
++              })`;
++  React.useEffect(() => {
++    if (syncNote) appLog('info', `[sync] ${shown}: ${syncNote}`);
++  }, [syncNote, shown]);
++  /* eslint-enable lingui/no-unlocalized-strings */
++
+   React.useEffect(() => {
+     if (!shown || !engine.setSubtitleDelay) return;
+     const ms = savedSubtitleDelay(sourceId, delayKey(tracks, shown))?.ms ?? 0;
+@@ -188,6 +214,8 @@ export function useSubtitleTiming({
+     let stop = () => {};
+     let first = true;
+     const report = (outcome: SyncOutcome) => {
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- the Apple TV app's own log (AIOStreamsTVOS)
++      appLog('info', `[sync] ${shown}: ${JSON.stringify(outcome)}`);
+       setSyncWaiting(false);
+       setSyncOutcome({ subtitle: shown, outcome });
+     };
+@@ -229,7 +257,10 @@ export function useSubtitleTiming({
+     };
+     setSyncWaiting(asked);
+     const waited = setTimeout(() => setSyncWaiting(false), ASKED_WAIT_MS);
+-    latestRead.current(shown)?.then(
++    const reading = latestRead.current(shown);
++    // eslint-disable-next-line lingui/no-unlocalized-strings -- the Apple TV app's own log (AIOStreamsTVOS)
++    if (!reading) appLog('info', `[sync] ${shown}: no text of the added subtitle to match`);
++    reading?.then(
+       (text) => {
+         if (stopped) return;
+         const cues = parseSubtitle(text);

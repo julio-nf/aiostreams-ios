@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Builds unsigned IPAs on macOS, for signing at install time:
-#   build/AIOStreams.ipa        iPhone and iPad (AltStore, SideStore, Sideloadly, or your own certificate)
-#   build/AIOStreams-tvOS.ipa   Apple TV (Xcode, or a signing tool that supports tvOS)
+# Builds the iPhone and iPad app's unsigned IPA on macOS, for signing at install time:
+#   build/AIOStreams.ipa   (AltStore, SideStore, Sideloadly, or your own certificate)
 #
-#   scripts/make-ipa.sh            # both
-#   scripts/make-ipa.sh ios        # one of them
-#   scripts/make-ipa.sh tvos
-#   HEIGHT_CHANNELS=on scripts/make-ipa.sh   # with TrueHD Atmos and DTS:X height channels
+#   scripts/make-ipa.sh
+#   HEIGHT_CHANNELS=off scripts/make-ipa.sh   # without TrueHD Atmos and DTS:X height channels
+#
+# The Apple TV app is AIOStreamsTVOS/, built by its own steps (.github/workflows/build-ipa.yml).
 #
 # The version comes from the release tags: v0.2.7 on the commit built makes 0.2.7, and a commit
 # after it builds as 0.2.7 too, told apart by its build number, which is the commit count (it only
@@ -14,15 +13,14 @@
 # and BUILD_NUMBER override them; RELEASE_TAG, set by the workflow for a tag build, names the
 # version where two tags share a commit. A shallow clone has no count, so it needs BUILD_NUMBER.
 #
-# Height channels are off unless asked for: AetherEngine notes they may be subject to third-party
-# patent licensing, so public releases leave them out. Dolby Vision FEL (curve fold) is in both.
+# Height channels are on unless turned off. AetherEngine notes they may be subject to third-party
+# patent licensing. Dolby Vision FEL (curve fold) is in both.
 #
 # Needs Xcode 27 (AetherEngine's supported toolchain; 26.3 is best effort) and XcodeGen.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
-which="${1:-all}"
 
 # The release this commit is, else the last one it follows.
 if [ -z "${APP_VERSION:-}" ] && [ -n "${RELEASE_TAG:-}" ]; then
@@ -52,7 +50,7 @@ mkdir -p build
 echo "$APP_VERSION" > build/version.txt
 
 # The engine package to build with: the same module, with or without height channels.
-if [ "${HEIGHT_CHANNELS:-off}" = on ]; then
+if [ "${HEIGHT_CHANNELS:-on}" = on ]; then
   engine=AetherEngineHeights
   echo "building with height channels"
 else
@@ -87,20 +85,6 @@ build() {
     echo "$scheme.app says $short ($number), expected $APP_VERSION ($BUILD_NUMBER)" >&2
     exit 1
   fi
-  # The Apple TV app and its Top Shelf share an app group, an entitlement an unsigned build leaves
-  # out: an ad-hoc signature carries it, which sideloading tools keep as they sign it again.
-  if [ "$scheme" = AIOStreamsTV ]; then
-    find "$app" -depth \( -name '*.framework' -o -name '*.dylib' \) -print0 |
-      xargs -0 -n1 codesign --force --sign - --timestamp=none
-    for ext in "$app"/PlugIns/*.appex; do
-      if [ -d "$ext" ]; then
-        codesign --force --sign - --timestamp=none --entitlements TV/TopShelf/TopShelf.entitlements "$ext"
-      fi
-    done
-    codesign --force --sign - --timestamp=none --entitlements TV/AIOStreamsTV.entitlements "$app"
-    codesign -d --entitlements - "$app" 2>/dev/null | grep -q application-groups ||
-      { echo "AIOStreamsTV.app has no app group" >&2; exit 1; }
-  fi
   local staging="$here/build/ipa-$scheme"
   rm -rf "$staging" "$here/build/$ipa"
   mkdir -p "$staging/Payload"
@@ -112,10 +96,5 @@ build() {
   echo "built $here/build/$ipa"
 }
 
-if [ "$which" = all ] || [ "$which" = ios ]; then
-  [ -f AIOStreams/Resources/web/index.html ] || scripts/build-web.sh
-  build AIOStreams iOS Release-iphoneos AIOStreams.ipa
-fi
-if [ "$which" = all ] || [ "$which" = tvos ]; then
-  build AIOStreamsTV tvOS Release-appletvos AIOStreams-tvOS.ipa
-fi
+[ -f AIOStreams/Resources/web/index.html ] || scripts/build-web.sh
+build AIOStreams iOS Release-iphoneos AIOStreams.ipa

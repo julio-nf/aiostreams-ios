@@ -150,11 +150,30 @@ extension PictureInPicture: @preconcurrency AVPictureInPictureControllerDelegate
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
         guard controller === self.controller else { controller.stopPictureInPicture(); return }
         AppLog.info("pip", "started")
+        let fromButton = manualRequest
         starting = false
         manualRequest = false
         wasActive = true
         setActive(true)
         engine.setNativeSubtitleRendering(true)
+        // From the page's button, on to the Home screen with the window, as the Apple TV app does.
+        if fromButton { leaveApp() }
+    }
+
+    /**
+     * To the Home screen once the window shows, as pressing Home would (`suspendApp`), so the window
+     * floats over it rather than over the page's empty player. Asked again if the app is still in
+     * front, as the window can still be settling, three times at most. Coming back to the app, or
+     * the window's button, brings the video back (`didBecomeActive`, `restoreUserInterface…`).
+     */
+    private func leaveApp(attempt: Int = 1) {
+        guard active, UIApplication.shared.applicationState == .active else { return }
+        AppLog.info("pip", "to the Home screen (try \(attempt))")
+        suspendApp()
+        guard attempt < 3 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            MainActor.assumeIsolated { self?.leaveApp(attempt: attempt + 1) }
+        }
     }
 
     func pictureInPictureController(_ controller: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
@@ -230,4 +249,14 @@ struct PictureInPicturePolicy {
     var automatic: Bool { prepares && playing && automaticEnabled }
     /// Closing the window by its own button pauses, as other apps do; going back to the app doesn't.
     static func pausesWhenStopped(wasActive: Bool, restoring: Bool) -> Bool { wasActive && !restoring }
+}
+
+/**
+ * Sends the app to the background, as pressing Home does: UIApplication's own `suspend` action, sent
+ * through the responder chain by a selector of the same name (`URLSessionTask`'s), as the Apple TV
+ * app's AppSupport.swift does. Undocumented: a future iOS could ignore it, which leaves the app in front.
+ */
+@MainActor
+func suspendApp() {
+    UIControl().sendAction(#selector(URLSessionTask.suspend), to: UIApplication.shared, for: nil)
 }

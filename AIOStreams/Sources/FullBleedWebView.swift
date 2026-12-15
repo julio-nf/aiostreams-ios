@@ -10,6 +10,30 @@ import WebKit
  * leaving a dark strip.
  */
 final class FullBleedWebView: WKWebView {
+    /**
+     * No zooming, as in a native app: no pinch, no double tap (which would also hold back the
+     * player's double-tap seek while WebKit waited to see if it zoomed), and no zooming in on a text
+     * field whose type is under 16 px. A web view, unlike Safari, keeps to the viewport's
+     * `maximum-scale` and `user-scalable`, which the web app's own viewport (index.html) leaves out.
+     * The page still gets two fingers' touches, so the player's pinch between fit and fill works.
+     */
+    static let noZoom = """
+    (() => {
+      if (window.top !== window) return;
+      let meta = document.querySelector('meta[name="viewport"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'viewport';
+        document.head.append(meta);
+      }
+      const kept = (meta.content || 'width=device-width, initial-scale=1.0, viewport-fit=cover')
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part && !/^(maximum-scale|minimum-scale|user-scalable)=/.test(part));
+      meta.content = [...kept, 'maximum-scale=1', 'user-scalable=no'].join(', ');
+    })();
+    """
+
     /// What goes into the status column, and the few layers that don't read the safe area. Only
     /// under `data-status-column`, which the app sets on the page's root, so a screen with its status
     /// bar across the top keeps the bar at the bottom.

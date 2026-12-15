@@ -1,5 +1,5 @@
 diff --git a/packages/web/src/app/live-tv/_components/guide.tsx b/packages/web/src/app/live-tv/_components/guide.tsx
-index 9b72db66..409d5563 100644
+index 9b72db6..409d556 100644
 --- a/packages/web/src/app/live-tv/_components/guide.tsx
 +++ b/packages/web/src/app/live-tv/_components/guide.tsx
 @@ -14,7 +14,10 @@ import { useOpenItemMenu } from '@/components/media/item-menu';
@@ -40,7 +40,7 @@ index 9b72db66..409d5563 100644
              </span>
            </>
 diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
-index 037dfb69..75d04cb0 100644
+index 037dfb6..75d04cb 100644
 --- a/packages/web/src/app/live-tv/page.tsx
 +++ b/packages/web/src/app/live-tv/page.tsx
 @@ -36,6 +36,7 @@ import { lastVersions } from '@/lib/playback/sources';
@@ -187,7 +187,7 @@ index 037dfb69..75d04cb0 100644
 +  );
 +}
 diff --git a/packages/web/src/app/settings/about.tsx b/packages/web/src/app/settings/about.tsx
-index 0e7b0eac..bc6db8e6 100644
+index 0e7b0ea..bc6db8e 100644
 --- a/packages/web/src/app/settings/about.tsx
 +++ b/packages/web/src/app/settings/about.tsx
 @@ -59,7 +59,11 @@ export function AboutSection() {
@@ -204,18 +204,53 @@ index 0e7b0eac..bc6db8e6 100644
            ],
            ...(shell.player && !shell.mpv
 diff --git a/packages/web/src/app/settings/audio.tsx b/packages/web/src/app/settings/audio.tsx
-index 21efbfa6..aadf5289 100644
+index 21efbfa..f8e270c 100644
 --- a/packages/web/src/app/settings/audio.tsx
 +++ b/packages/web/src/app/settings/audio.tsx
-@@ -225,6 +225,7 @@ function AudioDeviceSelect() {
+@@ -136,7 +136,9 @@ function OutputCard() {
+   const [ac3Encode, setAc3Encode] = useSetting(settings.audio.ac3Encode);
+   const info = useShellInfo();
+   const layer = useSettingsLayer();
+-  const passing = passthrough !== 'off';
++  // The iOS app has no route that passes sound through: iOS sends Dolby over AirPlay or HDMI itself.
++  const ios = currentHost().name === 'ios-app';
++  const passing = passthrough !== 'off' && !ios;
+   return (
+     <SettingsCard name="output" title={t`Output`} holds="device">
+       {!android && !layer && <AudioDeviceSelect />}
+@@ -159,13 +161,15 @@ function OutputCard() {
+           onValueChange={(v) => setPassthrough(v as Passthrough)}
+         />
+       ) : (
+-        <Switch
+-          side="right"
+-          label={t`Pass surround audio through`}
+-          help={t`Sends Dolby and DTS audio to your receiver as it is. Only turn this on if your receiver decodes them.`}
+-          value={passing}
+-          onValueChange={(on) => setPassthrough(on ? 'always' : 'off')}
+-        />
++        !ios && (
++          <Switch
++            side="right"
++            label={t`Pass surround audio through`}
++            help={t`Sends Dolby and DTS audio to your receiver as it is. Only turn this on if your receiver decodes them.`}
++            value={passing}
++            onValueChange={(on) => setPassthrough(on ? 'always' : 'off')}
++          />
++        )
+       )}
+       {passing && (
+         <Combobox
+@@ -225,6 +229,8 @@ function AudioDeviceSelect() {
  function SoundCard() {
    const [boost, setBoost] = useSetting(settings.audio.dialogueBoost);
    const [nightMode, setNightMode] = useSetting(settings.audio.nightMode);
 +  const [binaural, setBinaural] = useSetting(settings.audio.binaural);
++  const [objectAudio, setObjectAudio] = useSetting(settings.audio.objectAudio);
    const [delay, setDelay] = useSetting(settings.audio.delayMs);
    const delayLabel = audioDelayLabel(delay);
    return (
-@@ -246,6 +247,15 @@ function SoundCard() {
+@@ -246,6 +252,24 @@ function SoundCard() {
          value={nightMode}
          onValueChange={setNightMode}
        />
@@ -228,11 +263,20 @@ index 21efbfa6..aadf5289 100644
 +          onValueChange={setBinaural}
 +        />
 +      )}
++      {currentHost().name === 'ios-app' && (
++        <Switch
++          side="right"
++          label={t`Atmos and DTS:X heights`}
++          help={t`Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic.`}
++          value={objectAudio}
++          onValueChange={setObjectAudio}
++        />
++      )}
        <Slider
          label={t`Delay: ${delayLabel}`}
          help={t`Below zero plays the sound earlier, as for wireless headphones that lag behind the picture.`}
 diff --git a/packages/web/src/app/settings/downloads.tsx b/packages/web/src/app/settings/downloads.tsx
-index 15b81ad2..78a73050 100644
+index 15b81ad..78a7305 100644
 --- a/packages/web/src/app/settings/downloads.tsx
 +++ b/packages/web/src/app/settings/downloads.tsx
 @@ -100,7 +100,8 @@ export function DownloadsSection() {
@@ -245,11 +289,413 @@ index 15b81ad2..78a73050 100644
          <Switch
            side="right"
            label={t`Only on Wi-Fi`}
+diff --git a/packages/web/src/app/settings/interface.tsx b/packages/web/src/app/settings/interface.tsx
+index f538848..2c86a25 100644
+--- a/packages/web/src/app/settings/interface.tsx
++++ b/packages/web/src/app/settings/interface.tsx
+@@ -1,5 +1,6 @@
+ import { t } from '@lingui/core/macro';
+ import { Select } from '@aiostreams/ui/select';
++import { Switch } from '@aiostreams/ui/switch';
+ import { dateFormat } from '@/lib/format';
+ import { currentHost } from '@/lib/hosts';
+ import { HIDDEN_LOCALES, LOCALES, localeName, systemLocale } from '@/lib/i18n';
+@@ -56,6 +57,7 @@ function NavigationCard() {
+   const [railShape, setRailShape] = useSetting(settings.interface.railShape);
+   const [railNames, setRailNames] = useSetting(settings.interface.railNames);
+   const [startPage, setStartPage] = useSetting(settings.interface.startPage);
++  const [haptics, setHaptics] = useSetting(settings.interface.haptics);
+   const rail = tv
+     ? tvNavigation === 'rail'
+     : touch && touchNavigation === 'rail';
+@@ -180,6 +182,15 @@ function NavigationCard() {
+           onValueChange={(value) => setTabNames(value as TabNames)}
+         />
+       )}
++      {currentHost().name === 'ios-app' && (
++        <Switch
++          side="right"
++          label={t`Haptic feedback`}
++          help={t`A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too.`}
++          value={haptics}
++          onValueChange={setHaptics}
++        />
++      )}
+     </SettingsCard>
+   );
+ }
+diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
+index a094579..b5b3246 100644
+--- a/packages/web/src/app/settings/player.tsx
++++ b/packages/web/src/app/settings/player.tsx
+@@ -286,7 +286,8 @@ function PlayerCard() {
+           onValueChange={(v) => setQuality(Number(v))}
+         />
+       )}
+-      {shellHost() && own && (
++      {/* The iOS app's player sizes its buffer itself. */}
++      {shellHost() && own && currentHost().name !== 'ios-app' && (
+         <Select
+           label={t`Cache size`}
+           help={t`How much of the video the player holds in memory: ahead, to ride out a slow connection, and behind, to seek back at once. Automatic sizes it from this device's memory.`}
+@@ -424,6 +425,9 @@ function VideoCard() {
+     settings.video.hardwareDecoding
+   );
+   const [dolbyVision, setDolbyVision] = useSetting(settings.video.dolbyVision);
++  const [dolbyVisionFel, setDolbyVisionFel] = useSetting(
++    settings.video.dolbyVisionFel
++  );
+   const [upscaling, setUpscaling] = useSetting(settings.video.upscaling);
+   const [superResolution, setSuperResolution] = useSetting(
+     settings.video.superResolution
+@@ -463,6 +467,15 @@ function VideoCard() {
+           onValueChange={setDolbyVision}
+         />
+       )}
++      {host.name === 'ios-app' && dolbyVision && (
++        <Switch
++          side="right"
++          label={t`Dolby Vision profile 7 FEL`}
++          help={t`Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer.`}
++          value={dolbyVisionFel}
++          onValueChange={setDolbyVisionFel}
++        />
++      )}
+       {(shell ? canUpscale() : webGpu) && (
+         <Switch
+           side="right"
+diff --git a/packages/web/src/app/settings/theme.tsx b/packages/web/src/app/settings/theme.tsx
+index ef07f67..98f163e 100644
+--- a/packages/web/src/app/settings/theme.tsx
++++ b/packages/web/src/app/settings/theme.tsx
+@@ -22,7 +22,7 @@ import {
+   type ArtPage,
+   type GlassSurface,
+ } from '@/lib/settings';
+-import { canRefract } from '@/components/shell/glass-surface';
++import { offersLiquid } from '@/components/shell/glass-surface';
+ import { useServerInfo } from '@/lib/jellyfin/server-info';
+ import { currentHost } from '@/lib/hosts';
+ import { focusOn, keyboardFocus } from '@/lib/input';
+@@ -191,11 +191,11 @@ export function ThemeSection() {
+           options={[
+             { value: 'solid', label: t`Solid` },
+             { value: 'frosted', label: t`Frosted glass` },
+-            ...(canRefract
++            ...(offersLiquid()
+               ? [{ value: 'liquid', label: t`Liquid glass` }]
+               : []),
+           ]}
+-          value={surface === 'liquid' && !canRefract ? 'frosted' : surface}
++          value={surface === 'liquid' && !offersLiquid() ? 'frosted' : surface}
+           onValueChange={(value) => setSurface(value as GlassSurface)}
+         />
+         {artBackground.length > 0 && surface !== 'solid' && (
+diff --git a/packages/web/src/components/shell/glass-surface.tsx b/packages/web/src/components/shell/glass-surface.tsx
+index 577ceba..2a19a78 100644
+--- a/packages/web/src/components/shell/glass-surface.tsx
++++ b/packages/web/src/components/shell/glass-surface.tsx
+@@ -1,5 +1,6 @@
+ import React from 'react';
+ import { cn } from '@aiostreams/ui/core/styling';
++import { currentHost } from '@/lib/hosts';
+ import { settings, useSetting } from '@/lib/settings';
+ 
+ /** Only Chromium draws an SVG filter over what's behind an element. */
+@@ -8,6 +9,13 @@ export const canRefract =
+   CSS.supports('backdrop-filter', 'url(#a)') &&
+   /Chrome\//.test(navigator.userAgent);
+ 
++/**
++ * Where Liquid glass is offered: drawn in full where it can bend, and in the
++ * iOS app with its rim and clear tint, as WebKit draws no filter behind.
++ */
++export const offersLiquid = () =>
++  canRefract || currentHost().name === 'ios-app';
++
+ interface Lens {
+   start: string;
+   end: string;
+@@ -129,6 +137,20 @@ interface Shape {
+ const sameShape = (a: Shape, b: Shape) =>
+   a.width === b.width && a.height === b.height && a.radius === b.radius;
+ 
++/**
++ * Liquid glass where nothing behind can bend: clear, the page barely softened
++ * and a touch darker so labels stay readable, with no frost or grain.
++ */
++const CLEAR_GLASS: React.CSSProperties = {
++  backdropFilter: 'blur(1.5px) saturate(1.7) brightness(0.88)',
++  WebkitBackdropFilter: 'blur(1.5px) saturate(1.7) brightness(0.88)',
++  backgroundColor: 'rgb(255 255 255 / 0.03)',
++  backgroundImage:
++    'linear-gradient(to bottom, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0) 45%)',
++  // Labels over a bright picture, as the system's own glass keeps them legible.
++  textShadow: '0 1px 3px rgb(0 0 0 / 0.55)',
++};
++
+ /**
+  * What a navigation bar sits on: the app's own background, or glass, frosted
+  * or with a bending rim where set and drawable.
+@@ -141,6 +163,7 @@ export function GlassSurface({
+ }: React.HTMLAttributes<HTMLDivElement>) {
+   const [look] = useSetting(settings.theme.glassSurface);
+   const liquid = look === 'liquid' && canRefract;
++  const rimOnly = look === 'liquid' && !canRefract && offersLiquid();
+   const ref = React.useRef<HTMLDivElement>(null);
+   const [shape, setShape] = React.useState<Shape>();
+   const id = `lens-${React.useId().replace(/[^\w-]/g, '')}`;
+@@ -178,10 +201,16 @@ export function GlassSurface({
+   return (
+     <div
+       ref={ref}
+-      data-surface={map ? 'liquid' : look === 'solid' ? 'solid' : 'frosted'}
++      data-surface={
++        map || rimOnly ? 'liquid' : look === 'solid' ? 'solid' : 'frosted'
++      }
+       className={cn('glass-surface', className)}
+       style={
+-        map ? { ...style, backdropFilter: `blur(2px) url(#${id})` } : style
++        map
++          ? { ...style, backdropFilter: `blur(2px) url(#${id})` }
++          : rimOnly
++            ? { ...style, ...CLEAR_GLASS }
++            : style
+       }
+       {...props}
+     >
+diff --git a/packages/web/src/components/shell/nav/mobile-nav.tsx b/packages/web/src/components/shell/nav/mobile-nav.tsx
+index 5c1e0be..c9295d0 100644
+--- a/packages/web/src/components/shell/nav/mobile-nav.tsx
++++ b/packages/web/src/components/shell/nav/mobile-nav.tsx
+@@ -6,6 +6,7 @@ import { GlassSurface } from '@/components/shell/glass-surface';
+ import { useScrollAway } from '@/components/shell/page-scroll';
+ import { NavTab, onBar, select } from './common';
+ import { AccountMenu, YouIcon } from './account';
++import { useNativeBar } from './native-bar';
+ 
+ export function MobileNav({
+   items,
+@@ -31,12 +32,14 @@ export function MobileNav({
+   );
+   const nav = React.useRef<HTMLElement>(null);
+   const [away, show] = useScrollAway(nav, true);
++  const native = useNativeBar(nav, named);
+   return (
+     <nav
+       ref={nav}
+       data-ui="mobile-nav"
+       data-names={named ? 'shown' : 'hidden'}
+       data-away={away || undefined}
++      data-native={native || undefined}
+       onFocus={show}
+       className={cn(
+         'pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[calc(0.25rem+env(safe-area-inset-bottom))] transition-transform duration-200 ease-out will-change-transform data-[away]:translate-y-full',
+diff --git a/packages/web/src/components/shell/nav/native-bar.ts b/packages/web/src/components/shell/nav/native-bar.ts
+new file mode 100644
+index 0000000..4b65fbc
+--- /dev/null
++++ b/packages/web/src/components/shell/nav/native-bar.ts
+@@ -0,0 +1,169 @@
++import React from 'react';
++import { appBridge } from '@/lib/hosts/shell/bridge';
++import { settings, useSetting } from '@/lib/settings';
++
++interface Rect {
++  x: number;
++  y: number;
++  width: number;
++  height: number;
++}
++
++const rectOf = (r: DOMRect): Rect => ({
++  x: Math.round(r.left * 10) / 10,
++  y: Math.round(r.top * 10) / 10,
++  width: Math.round(r.width * 10) / 10,
++  height: Math.round(r.height * 10) / 10,
++});
++
++const pictures = new Map<string, string | null>();
++
++/**
++ * The avatar as a small image the app can draw, since it may come from the
++ * page's own cache under an address only the page can read.
++ */
++function picture(tab: HTMLElement): string | null {
++  const img = tab.querySelector('img');
++  const src = img?.currentSrc || img?.src;
++  if (!img || !src || !img.complete || !img.naturalWidth) return null;
++  if (pictures.has(src)) return pictures.get(src) ?? null;
++  let made: string | null = null;
++  try {
++    const size = 96;
++    const canvas = document.createElement('canvas');
++    canvas.width = canvas.height = size;
++    const ctx = canvas.getContext('2d');
++    if (ctx) {
++      const scale = size / Math.min(img.naturalWidth, img.naturalHeight);
++      const w = img.naturalWidth * scale;
++      const h = img.naturalHeight * scale;
++      ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
++      made = canvas.toDataURL('image/png');
++    }
++  } catch {
++    // A picture from another site without leave to read it: the initial instead.
++  }
++  pictures.set(src, made);
++  return made;
++}
++
++/** Whether the bar, or anything around it, is in the middle of an animation. */
++function moving(el: HTMLElement): boolean {
++  for (let at: Element | null = el; at; at = at.parentElement) {
++    if (at.getAnimations().some((a) => a.playState === 'running')) return true;
++  }
++  return false;
++}
++
++/**
++ * Whether the bar is drawn by the app (the iOS app, on a system with Liquid
++ * glass, with Liquid glass chosen), telling it while so where the bar and each
++ * of its tabs sit, what they say and which is current. The page's own bar stays
++ * where it is, unseen, so taps, menus and screen readers still reach it.
++ */
++export function useNativeBar(
++  nav: React.RefObject<HTMLElement | null>,
++  named: boolean
++): boolean {
++  const [look] = useSetting(settings.theme.glassSurface);
++  const on = look === 'liquid' && appBridge()?.nativeBar === true;
++  React.useEffect(() => {
++    const bridge = appBridge();
++    const el = nav.current;
++    if (!on || !bridge || !el) return;
++    let sent = '';
++    // Where the bar rests, kept while it's slid away below the screen.
++    let rest: Rect | null = null;
++    let frame = 0;
++    let settle = 0;
++    // What was last sent while the bar rested, sent again as it slides.
++    let last: Record<string, unknown> | null = null;
++    const send = (message: Record<string, unknown>) => {
++      const text = JSON.stringify(message);
++      if (text === sent) return;
++      sent = text;
++      bridge.send({ type: 'nav-bar', ...message });
++    };
++    const report = () => {
++      frame = 0;
++      const surface = el.querySelector<HTMLElement>('.glass-surface');
++      const away = el.dataset.away !== undefined;
++      // Sliding away or back, or moving with the page around it: where it rests
++      // is read once it stops, and the app slides its own meanwhile.
++      if (last && moving(el)) {
++        window.clearTimeout(settle);
++        settle = window.setTimeout(soon, 120);
++        return send({ ...last, away, covered: false });
++      }
++      const box = surface?.getBoundingClientRect();
++      if (!surface || !box || box.width === 0 || box.height === 0) {
++        return send({ shown: false });
++      }
++      if (!away) rest = rectOf(box);
++      if (!rest) return send({ shown: false });
++      const tabs = [
++        ...surface.querySelectorAll<HTMLElement>('button[data-name]'),
++      ].filter((tab) => tab.getClientRects().length > 0);
++      let covered = false;
++      const items = tabs.map((tab) => {
++        const r = tab.getBoundingClientRect();
++        if (!away) {
++          // Anything drawn over the bar, such as a sheet, hides the app's too.
++          const hit = document.elementFromPoint(
++            r.left + r.width / 2,
++            r.top + r.height / 2
++          );
++          if (!hit || !el.contains(hit)) covered = true;
++        }
++        const label = tab.querySelector(':scope > span:last-child');
++        return {
++          id: tab.dataset.name ?? '',
++          name: (label ?? tab).textContent?.trim() ?? '',
++          current: tab.getAttribute('aria-current') === 'page',
++          picture: tab.dataset.name === 'account' ? picture(tab) : null,
++          initial:
++            tab.querySelector('[data-ui="avatar"]')?.textContent?.trim() ||
++            null,
++          x: Math.round((r.left - box.left) * 10) / 10,
++          y: Math.round((r.top - box.top) * 10) / 10,
++          width: Math.round(r.width * 10) / 10,
++          height: Math.round(r.height * 10) / 10,
++        };
++      });
++      last = { shown: true, named, rect: rest, items };
++      send({ ...last, away, covered });
++    };
++    const soon = () => {
++      if (!frame) frame = requestAnimationFrame(report);
++    };
++    report();
++    const resized = new ResizeObserver(soon);
++    resized.observe(el);
++    const changed = new MutationObserver(soon);
++    changed.observe(el, {
++      subtree: true,
++      childList: true,
++      attributes: true,
++      characterData: true,
++    });
++    // Sheets and menus open in portals at the end of the page.
++    const portals = new MutationObserver(soon);
++    portals.observe(document.body, { childList: true });
++    window.addEventListener('resize', soon);
++    el.addEventListener('transitionend', soon);
++    // What covers the bar can change without a mutation the observers see.
++    const timer = window.setInterval(soon, 500);
++    return () => {
++      cancelAnimationFrame(frame);
++      window.clearTimeout(settle);
++      resized.disconnect();
++      changed.disconnect();
++      portals.disconnect();
++      window.removeEventListener('resize', soon);
++      el.removeEventListener('transitionend', soon);
++      window.clearInterval(timer);
++      bridge.send({ type: 'nav-bar', shown: false });
++    };
++  }, [on, named, nav]);
++  return on;
++}
+diff --git a/packages/web/src/components/shell/page-stack.tsx b/packages/web/src/components/shell/page-stack.tsx
+index 9c95cb3..1c7414c 100644
+--- a/packages/web/src/components/shell/page-stack.tsx
++++ b/packages/web/src/components/shell/page-stack.tsx
+@@ -42,6 +42,10 @@ let made = 0;
+ /** Each history entry's scroll and wash art as it was left, noted before the next page renders. */
+ const leftAt = new Map<string, { y: number; art?: string }>();
+ 
++/** The path of the page Back returns to, if one is kept. */
++let below: string | undefined;
++export const pageBelow = () => below;
++
+ const keyOf = (location: ParsedLocation) =>
+   location.state.__TSR_key ?? location.href;
+ 
+@@ -164,6 +168,9 @@ export function PageStack({
+   );
+   const open = stack.at(-1);
+   const back = stack.find((e) => e.index === (open?.index ?? 0) - 1);
++  React.useLayoutEffect(() => {
++    below = back?.pathname;
++  });
+   return stack.map((entry) => (
+     <StackPage
+       key={entry.id}
 diff --git a/packages/web/src/features/player/gestures.ts b/packages/web/src/features/player/gestures.ts
-index 93ef6fd1..18f43867 100644
+index ff9c6fb..5f17f39 100644
 --- a/packages/web/src/features/player/gestures.ts
 +++ b/packages/web/src/features/player/gestures.ts
-@@ -19,6 +19,10 @@ const EDGE_PX = 24;
+@@ -20,6 +20,10 @@ const EDGE_PX = 24;
  /** Swipes from this close to the top or bottom are the system's. */
  const END_EDGE_PX = 40;
  const PINCH_RATIO = 1.2;
@@ -260,7 +706,7 @@ index 93ef6fd1..18f43867 100644
  
  type Level = 'volume' | 'brightness';
  
-@@ -39,6 +43,8 @@ interface Press {
+@@ -40,6 +44,8 @@ interface Press {
    side: -1 | 1;
    sideEdge: boolean;
    endEdge: boolean;
@@ -269,7 +715,7 @@ index 93ef6fd1..18f43867 100644
    kind: 'pending' | 'levels' | 'scrub' | 'held' | 'none';
    swipe: Swipe | null;
    /** Where the scrub started, past the move that made it one. */
-@@ -185,6 +191,10 @@ export function usePlayerGestures(gestures: Gestures) {
+@@ -184,6 +190,10 @@ export function usePlayerGestures(gestures: Gestures) {
        y: e.clientY,
        side: e.clientX < r.left + r.width / 2 ? -1 : 1,
        sideEdge: e.clientX - r.left < EDGE_PX || r.right - e.clientX < EDGE_PX,
@@ -280,7 +726,7 @@ index 93ef6fd1..18f43867 100644
        endEdge:
          e.clientY - r.top < END_EDGE_PX || r.bottom - e.clientY < END_EDGE_PX,
        kind: 'pending',
-@@ -221,10 +231,13 @@ export function usePlayerGestures(gestures: Gestures) {
+@@ -220,10 +230,13 @@ export function usePlayerGestures(gestures: Gestures) {
      e.stopPropagation();
      const dx = e.clientX - p.x;
      const dy = e.clientY - p.y;
@@ -297,38 +743,46 @@ index 93ef6fd1..18f43867 100644
          p.swipe = startSwipe(p.side, e.clientY, e.currentTarget.clientHeight);
          p.kind = p.swipe ? 'levels' : 'none';
        } else {
-diff --git a/packages/web/src/features/trailers/preview.tsx b/packages/web/src/features/trailers/preview.tsx
-index ca25a003..4841692b 100644
---- a/packages/web/src/features/trailers/preview.tsx
-+++ b/packages/web/src/features/trailers/preview.tsx
-@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
- import { useReducedMotion } from 'motion/react';
- import { cn } from '@aiostreams/ui/core/styling';
- import { useSession } from '@/lib/jellyfin/session';
-+import { usePlaybackPrefs } from '@/lib/jellyfin/user-config';
- import { useItem } from '@/lib/jellyfin/queries';
- import {
-   usePlaybackPrefs,
-@@ -446,6 +447,9 @@ function PlayedPreview({
-   const [fit] = useSetting(settings.video.fit);
-   // Without it, the app's player keeps the last style it was sent.
-   const [subtitleStyle] = useSetting(settings.subtitle.style);
-+  // The account's subtitle mode and languages, as the trailer page plays with: drawn once the
-+  // preview opens full screen, where it shows subtitles (iOS app).
-+  const { prefs } = usePlaybackPrefs();
-   const player = usePlayer(engines, {
-     client,
-     item,
-@@ -453,6 +457,7 @@ function PlayedPreview({
-     source,
-     prefs,
-     subtitleStyle,
-+    prefs,
-     startMs: 0,
-     onEnded,
-     fit: full ? undefined : 'crop',
+diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
+index 14ceaa8..c3eac41 100644
+--- a/packages/web/src/features/player/options.tsx
++++ b/packages/web/src/features/player/options.tsx
+@@ -810,7 +810,8 @@ export function OptionButtons({
+           <LuPictureInPicture />
+         </ControlButton>
+       )}
+-      {player.toggleFullscreen && !tv && (
++      {/* Not on an iPhone (`rotation`), where the player fills the screen either way. */}
++      {player.toggleFullscreen && !tv && !state.rotation && (
+         <ControlButton
+           name="fullscreen"
+           label={state.fullscreen ? t`Exit full screen` : t`Full screen`}
+diff --git a/packages/web/src/features/versions/version-picker.tsx b/packages/web/src/features/versions/version-picker.tsx
+index 6c161cc..d5c8fc9 100644
+--- a/packages/web/src/features/versions/version-picker.tsx
++++ b/packages/web/src/features/versions/version-picker.tsx
+@@ -30,6 +30,7 @@ import { currentHost } from '@/lib/hosts';
+ import { useRestoreFocus } from '@/lib/input';
+ import { airsLater, itemSubtitle, itemTitle, ticksToMs } from '@/lib/format';
+ import { itemPath, navigate, to } from '@/lib/paths';
++import { pageBelow } from '@/components/shell/page-stack';
+ import { settings, useSetting } from '@/lib/settings';
+ import type { BaseItemDto, PlaybackInfoResponse } from '@/lib/jellyfin/types';
+ import { type Request, Versions, focusSelf } from './version-list';
+@@ -118,7 +119,10 @@ export function PickOnArrival({
+       startMs: ticksToMs(item.data.UserData?.PlaybackPositionTicks),
+       playlist,
+     });
+-    navigate(itemPath(item.data), { replace: true });
++    const path = itemPath(item.data);
++    // From the player, over the same page: back to it, not a second copy of it.
++    if (pageBelow() === path.split('?')[0]) window.history.back();
++    else navigate(path, { replace: true });
+   }, [item.data, picker, playlist]);
+   return null;
+ }
 diff --git a/packages/web/src/lib/artwork/shrink.ts b/packages/web/src/lib/artwork/shrink.ts
-index e16a28a3..8e724dc9 100644
+index e16a28a..8e724dc 100644
 --- a/packages/web/src/lib/artwork/shrink.ts
 +++ b/packages/web/src/lib/artwork/shrink.ts
 @@ -16,7 +16,17 @@ export type Shrunk =
@@ -350,7 +804,7 @@ index e16a28a3..8e724dc9 100644
    typeof OffscreenCanvas === 'function' &&
    typeof createImageBitmap === 'function';
 diff --git a/packages/web/src/lib/cache/store.ts b/packages/web/src/lib/cache/store.ts
-index 623fec50..42ee5b49 100644
+index 623fec5..42ee5b4 100644
 --- a/packages/web/src/lib/cache/store.ts
 +++ b/packages/web/src/lib/cache/store.ts
 @@ -37,6 +37,7 @@ type Body =
@@ -425,7 +879,7 @@ index 623fec50..42ee5b49 100644
    if (!db) return null;
    const tx = db.transaction([ENTRIES, BODIES]);
 diff --git a/packages/web/src/lib/downloads/index.ts b/packages/web/src/lib/downloads/index.ts
-index 025e8660..6397e93b 100644
+index 025e866..6397e93 100644
 --- a/packages/web/src/lib/downloads/index.ts
 +++ b/packages/web/src/lib/downloads/index.ts
 @@ -1,7 +1,11 @@
@@ -495,11 +949,42 @@ index 025e8660..6397e93b 100644
        updateDownloads([
          {
            id: download.id,
+diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
+index d489b66..126c813 100644
+--- a/packages/web/src/lib/hosts/index.ts
++++ b/packages/web/src/lib/hosts/index.ts
+@@ -87,7 +87,12 @@ export interface Host {
+   /** The app's own settings, which get a tab. */
+   settings?: { label: string; description: string; help: string; open(): void };
+   /** Full screen for a web view without the fullscreen API. */
+-  fullscreen?: { active(): boolean; set(on: boolean): void };
++  fullscreen?: {
++    active(): boolean;
++    set(on: boolean): void;
++    /** Whether full screen holds the screen to landscape, or lets it turn; null where it can't be changed. */
++    rotation?(): 'landscape' | 'free' | null;
++  };
+   /** The device's media volume and screen brightness, 0 to 1, which swipes on the video set. */
+   levels?: {
+     read(): Promise<{ volume: number; brightness: number }>;
 diff --git a/packages/web/src/lib/hosts/shell/bridge.ts b/packages/web/src/lib/hosts/shell/bridge.ts
-index 4de40bfe..1edaf754 100644
+index d5d6f40..4335c14 100644
 --- a/packages/web/src/lib/hosts/shell/bridge.ts
 +++ b/packages/web/src/lib/hosts/shell/bridge.ts
-@@ -218,7 +218,7 @@ export type MediaKey =
+@@ -97,7 +97,11 @@ export type ShellMessage =
+       type: 'audio-devices';
+       devices: { name: string; description: string }[] | null;
+     }
+-  | { type: 'fullscreen'; value: boolean }
++  /**
++   * `rotation` where full screen turns the screen to landscape and the user can let it turn
++   * back (the iOS app on an iPhone): held to landscape, or free to turn with the phone.
++   */
++  | { type: 'fullscreen'; value: boolean; rotation?: 'landscape' | 'free' }
+   | { type: 'pip'; value: boolean }
+   /** A tap on the small video, a drag of it starting, where it is as it drags, or where it let go, in the page's pixels. */
+   | { type: 'player-frame'; event: 'tap' | 'grabbed' }
+@@ -219,7 +223,7 @@ export type MediaKey =
  interface ShellBridge {
    protocol: number;
    version: string;
@@ -508,8 +993,21 @@ index 4de40bfe..1edaf754 100644
    platform: string;
    /** The Android app on a TV. */
    tv?: boolean;
+@@ -235,6 +239,12 @@ interface ShellBridge {
+   usenet?: boolean;
+   /** The app's player opens video files on the device by their path. */
+   files?: boolean;
++  /**
++   * The iOS app draws the bottom bar as the system's Liquid glass where it's
++   * chosen, from what the page reports as `nav-bar`; the page's own bar stays,
++   * unseen, to be tapped.
++   */
++  nativeBar?: boolean;
+   /** The app sends a controller's buttons as `gamepad` messages. */
+   gamepadButtons?: boolean;
+   /** The system's 12- or 24-hour clock, where the app can tell. */
 diff --git a/packages/web/src/lib/hosts/shell/index.ts b/packages/web/src/lib/hosts/shell/index.ts
-index 6910077b..3fe54d0a 100644
+index 6910077..3fe54d0 100644
 --- a/packages/web/src/lib/hosts/shell/index.ts
 +++ b/packages/web/src/lib/hosts/shell/index.ts
 @@ -10,6 +10,7 @@ import type { Host } from '..';
@@ -543,28 +1041,48 @@ index 6910077b..3fe54d0a 100644
  }
 diff --git a/packages/web/src/lib/hosts/shell/ios.ts b/packages/web/src/lib/hosts/shell/ios.ts
 new file mode 100644
-index 00000000..4ea8f42a
+index 0000000..7b72526
 --- /dev/null
 +++ b/packages/web/src/lib/hosts/shell/ios.ts
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,81 @@
 +import type { Host } from '..';
 +import { appBridge, ask } from './bridge';
 +import { appEngine } from './player';
 +import { backGesture, backPressed } from './back-slide';
 +import { resolveYouTube } from './youtube';
 +import { shellDownloads } from './downloads';
++import { shellStreams } from './streams';
++import { onSettingsChange, settings } from '@/lib/settings';
 +
 +let fullscreen = false;
++let rotation: 'landscape' | 'free' | null = null;
 +
 +/** Follows the iOS app's full screen, which hides the status bar and turns to landscape, and takes its back swipes. */
 +export function setupIos(): () => void {
++  // The Haptic feedback switch, to the app, which plays the haptics and keeps the choice for the
++  // next launch.
++  let haptics: boolean | undefined;
++  const sendHaptics = () => {
++    const on = settings.interface.haptics.read();
++    if (on === haptics) return;
++    haptics = on;
++    appBridge()?.send({ type: 'haptics', on });
++  };
++  sendHaptics();
++  const stopHaptics = onSettingsChange(sendHaptics);
 +  const unsubscribe = appBridge()?.subscribe((m) => {
-+    if (m.type === 'fullscreen') fullscreen = m.value;
++    if (m.type === 'fullscreen') {
++      fullscreen = m.value;
++      rotation = m.rotation ?? null;
++    }
 +    // A swipe in from the screen's edge slides the page back, as on Android.
 +    else if (m.type === 'back') backPressed();
 +    else if (m.type === 'back-gesture') backGesture(m);
 +  });
-+  return () => unsubscribe?.();
++  return () => {
++    unsubscribe?.();
++    stopHaptics();
++  };
 +}
 +
 +/** The iOS app: the page over AetherEngine, which draws the video beneath it. */
@@ -576,8 +1094,15 @@ index 00000000..4ea8f42a
 +  // Picture in Picture is the app's own (AVKit's, over AetherEngine), which the P shortcut toggles.
 +  playerFeatures: ['audio', 'chapters', 'headers', 'upscaling', 'stats', 'pictureInPicture'],
 +  resolveYouTube,
-+  // The app's queue, which keeps going in the background and while the page reloads.
-+  downloads: shellDownloads,
++  // Torrents and usenet releases, from AIOStreams' engine inside the app, as on Android.
++  get streams() {
++    const bridge = appBridge();
++    return bridge?.torrents || bridge?.usenet ? shellStreams : undefined;
++  },
++  // The app's queue, which keeps going in the background and while the page reloads. Its
++  // downloads run in the system's background sessions, which can't read the engine's loopback
++  // streams, so torrents and usenet releases stream but don't download.
++  downloads: { ...shellDownloads, torrents: false, usenet: false },
 +  // A tab of its own for the app's diagnostics, which Open shares from the system's share sheet.
 +  settings: {
 +    label: 'iOS app',
@@ -588,6 +1113,7 @@ index 00000000..4ea8f42a
 +  fullscreen: {
 +    active: () => fullscreen,
 +    set: (on) => appBridge()?.send({ type: 'fullscreen', value: on }),
++    rotation: () => rotation,
 +  },
 +  saveFile: (name, type, text) =>
 +    appBridge()?.send({ type: 'save-file', name, mime: type, text }),
@@ -601,18 +1127,27 @@ index 00000000..4ea8f42a
 +  },
 +};
 diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
-index 3d7083d5..3c3daece 100644
+index e961c7d..8376f58 100644
 --- a/packages/web/src/lib/hosts/shell/player.ts
 +++ b/packages/web/src/lib/hosts/shell/player.ts
-@@ -32,6 +32,7 @@ import {
+@@ -33,6 +33,7 @@ import {
    type VideoFrame,
  } from '@/lib/playback/engine';
  import { audioCodes } from '@/lib/playback/track-picks';
 +import { subtitleTypes } from '@/lib/subtitles/tracks';
- import { currentHost } from '..';
- import { appBridge, type AppTrack, type ShellMessage } from './bridge';
+ import { currentHost, type Host } from '..';
+ import { appBridge, ask, type AppTrack, type ShellMessage } from './bridge';
  import { exoStats } from './exo-stats';
-@@ -140,10 +141,16 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+@@ -132,6 +133,8 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+   let retried = false;
+   let statsPage: string | null = null;
+   let fullscreen = false;
++  /** Where full screen holds the screen to landscape (the iOS app on an iPhone): held, or let go. */
++  let rotation: 'landscape' | 'free' | null = null;
+   let unsubscribe = () => {};
+ 
+   const load = (played: PlayedFile, append: boolean) => {
+@@ -141,12 +144,22 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
        url: played.url,
        headers: live ? liveHeaders(played.headers) : played.headers,
        startMs: played.startMs,
@@ -628,8 +1163,50 @@ index 3d7083d5..3c3daece 100644
 +      subtitleTypes: subtitleTypes(prefs),
        // eslint-disable-next-line lingui/no-unlocalized-strings -- Jellyfin's name
        subtitleMode: SUBTITLE_MODES[prefs.SubtitleMode ?? 'Default'],
++      // A trailer (lib/playback/trailers.ts's `trailerSource`): the app plays it on AVPlayer
++      // directly, which reads the captions a trailer file carries (iOS app, as AIOStreamsTVOS).
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- an id prefix
++      ...(played.source.Id?.startsWith('trailer:') && { trailer: true }),
      });
-@@ -549,6 +556,7 @@ export function playerSettings() {
+   };
+ 
+@@ -282,7 +295,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+             });
+           }
+           case 'fullscreen':
+-            if (!external) report({ fullscreen: m.value });
++            if (external) return;
++            rotation = m.rotation ?? null;
++            report({ fullscreen: m.value, rotation: rotation ?? undefined });
+             return;
+           case 'error':
+             return console.warn(m.message);
+@@ -308,8 +323,11 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+         subtitleDelayMs: next.subtitleDelayMs,
+         ...next.volume,
+       });
+-      if (!external)
+-        report({ fullscreen: !!currentHost().fullscreen?.active() });
++      if (!external) {
++        const host = currentHost().fullscreen;
++        rotation = host?.rotation?.() ?? null;
++        report({ fullscreen: !!host?.active(), rotation: rotation ?? undefined });
++      }
+       if (!adopting) load(next, false);
+     },
+     close() {
+@@ -378,7 +396,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+     },
+     toggleFullscreen: external
+       ? () => send('player-set', { fullscreen: !fullscreen })
+-      : () => shell.send({ type: 'fullscreen' }),
++      : // On an iPhone, where the player fills the screen either way, the button lets the screen
++        // turn with the phone, or holds it to landscape again, rather than leaving full screen.
++        () => shell.send(rotation ? { type: 'rotation' } : { type: 'fullscreen' }),
+     togglePictureInPicture:
+       external || !shell.pip ? undefined : () => shell.send({ type: 'pip' }),
+     ownText(id) {
+@@ -567,9 +587,15 @@ export function playerSettings() {
      dolbyVision: video.dolbyVision.read(),
      dialogueBoost: audio.dialogueBoost.read(),
      nightMode: audio.nightMode.read(),
@@ -637,8 +1214,16 @@ index 3d7083d5..3c3daece 100644
      ac3Encode: audio.ac3Encode.read(),
      cacheMb: Number(settings.player.cacheSize.read()) || 0,
      upscaling: upscalingOn(),
++    ...(currentHost().name === 'ios-app' && {
++      objectAudio: audio.objectAudio.read(),
++      // Only with Dolby Vision on: the switch is hidden without it, and a stored choice is ignored.
++      dolbyVisionFel: video.dolbyVision.read() && video.dolbyVisionFel.read(),
++    }),
+     ...(android
+       ? {
+           frameRate: video.frameRate.read(),
 diff --git a/packages/web/src/lib/jellyfin/client.ts b/packages/web/src/lib/jellyfin/client.ts
-index 03c7dded..030e75e5 100644
+index 03c7dde..030e75e 100644
 --- a/packages/web/src/lib/jellyfin/client.ts
 +++ b/packages/web/src/lib/jellyfin/client.ts
 @@ -28,6 +28,7 @@ function clientName(): string {
@@ -650,7 +1235,7 @@ index 03c7dded..030e75e5 100644
    return shell.tv ? 'AIOStreams Android TV' : 'AIOStreams Android';
  }
 diff --git a/packages/web/src/lib/party/playback.ts b/packages/web/src/lib/party/playback.ts
-index a44eb510..6cfe8d10 100644
+index a44eb51..6cfe8d1 100644
 --- a/packages/web/src/lib/party/playback.ts
 +++ b/packages/web/src/lib/party/playback.ts
 @@ -1,6 +1,7 @@
@@ -700,24 +1285,181 @@ index a44eb510..6cfe8d10 100644
          this.seekLead = Math.round(this.seekLead * 0.7 + took * 0.3);
        this.seekStartedAt = null;
      }
+diff --git a/packages/web/src/lib/playback/controller.ts b/packages/web/src/lib/playback/controller.ts
+index 88821a9..63885cc 100644
+--- a/packages/web/src/lib/playback/controller.ts
++++ b/packages/web/src/lib/playback/controller.ts
+@@ -56,6 +56,11 @@ export interface PlayerState {
+   stream?: { playSessionId: string | null; liveStreamId?: string };
+   /** In the engine's own picture-in-picture window, not on the page. */
+   pictureInPicture?: boolean;
++  /**
++   * Full screen holds the screen to landscape, which the full screen button lets go of and takes
++   * back (the iOS app on an iPhone, where the player fills the screen either way); absent elsewhere.
++   */
++  rotation?: 'landscape' | 'free';
+ }
+ 
+ /** What some players add to what a browser's video can do. */
+diff --git a/packages/web/src/lib/playback/engine.ts b/packages/web/src/lib/playback/engine.ts
+index 29010aa..93d9233 100644
+--- a/packages/web/src/lib/playback/engine.ts
++++ b/packages/web/src/lib/playback/engine.ts
+@@ -88,6 +88,7 @@ export type EngineState = Partial<
+     | 'passthrough'
+     | 'stream'
+     | 'pictureInPicture'
++    | 'rotation'
+   >
+ >;
+ 
+diff --git a/packages/web/src/lib/playback/external-return.ts b/packages/web/src/lib/playback/external-return.ts
+index 87b072f..7914712 100644
+--- a/packages/web/src/lib/playback/external-return.ts
++++ b/packages/web/src/lib/playback/external-return.ts
+@@ -20,7 +20,8 @@ export function externalReturnUrl(
+   template: string
+ ): string | undefined {
+   const host = currentHost().name;
+-  const app = host === 'desktop' || host === 'android-app';
++  // The iOS app too (AIOStreams for iOS): it opens `aiostreams://` links and hands them to the page.
++  const app = host === 'desktop' || host === 'android-app' || host === 'ios-app';
+   if (!app && host !== 'browser') return undefined;
+   // A player an intent link opens answers only the Android app that opened it.
+   if (!app && template.startsWith('intent:')) return undefined;
+diff --git a/packages/web/src/lib/playback/player-choice.ts b/packages/web/src/lib/playback/player-choice.ts
+index 686c574..59de9bc 100644
+--- a/packages/web/src/lib/playback/player-choice.ts
++++ b/packages/web/src/lib/playback/player-choice.ts
+@@ -68,8 +68,10 @@ export const LINK_PLAYERS: readonly {
+     id: 'infuse',
+     // eslint-disable-next-line lingui/no-unlocalized-strings -- an app's name
+     name: 'Infuse',
++    // Infuse shows the title, with the episode for an episode, rather than the
++    // file's name, and gets the link back first (iOS app, as AIOStreamsTVOS).
+     template:
+-      'infuse://x-callback-url/play?url={encodedUrl}&filename={filename}&sub={subtitles}&position={position}&x-success={returnUrl}',
++      'infuse://x-callback-url/play?x-success={returnUrl}&url={encodedUrl}&filename={title}&sub={subtitles}&position={position}',
+     platforms: ['ios', 'macos'],
+   },
+   {
+@@ -80,6 +82,25 @@ export const LINK_PLAYERS: readonly {
+       'outplayer://x-callback-url/play?url={encodedUrl}&position={position}&subtitle={subtitles}&x-cancel={returnUrl}&x-success={returnUrl}',
+     platforms: ['ios'],
+   },
++  // Two more players that take an x-callback link, on iPhone, iPad and Apple TV
++  // (iOS app, as AIOStreamsTVOS).
++  {
++    id: 'senplayer',
++    // eslint-disable-next-line lingui/no-unlocalized-strings -- an app's name
++    name: 'SenPlayer',
++    template:
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- a link, not text
++      'SenPlayer://x-callback-url/play?x-success={returnUrl}&url={encodedUrl}&sub={subtitles}&name={title}&position={position}',
++    platforms: ['ios'],
++  },
++  {
++    id: 'vidhub',
++    // eslint-disable-next-line lingui/no-unlocalized-strings -- an app's name
++    name: 'VidHub',
++    template:
++      'open-vidhub://x-callback-url/play?x-success={returnUrl}&url={encodedUrl}&filename={title}&sub={subtitles}&position={position}',
++    platforms: ['ios'],
++  },
+   {
+     id: 'iina',
+     name: 'IINA',
+@@ -238,7 +259,11 @@ function fillParam(
+       )
+       .join('');
+   });
+-  return values.length ? filled : filled.replace(/^([^?]*)&/, '$1?');
++  // The first parameter gone, the one after it starts the query: the first `&`, where no `?` comes
++  // before it. Matching up to any `&` caught the last one instead, which mangled a link that starts
++  // with a parameter left empty (`x-success={returnUrl}` where there's no link back, as in the iOS
++  // app): `play&url=…?filename=…?position=0`.
++  return values.length ? filled : filled.replace(/^([^?&]*)&/, '$1?');
+ }
+ 
+ /**
+diff --git a/packages/web/src/lib/playback/thumbnails.ts b/packages/web/src/lib/playback/thumbnails.ts
+index 7327aaa..27aa262 100644
+--- a/packages/web/src/lib/playback/thumbnails.ts
++++ b/packages/web/src/lib/playback/thumbnails.ts
+@@ -1,6 +1,23 @@
+ import { blobAddress, type BlobAddress } from '@/lib/artwork/shrink';
++import { appBridge } from '@/lib/hosts/shell/bridge';
+ import type { PlayerEngine, Thumbnail } from './engine';
+ 
++/**
++ * Where a kept picture (a chapter's, in the chapters list) is shown from. The
++ * iOS app's WebKit draws a blob URL as a broken picture, so there it's kept as
++ * a data URL, as the Apple TV app keeps it.
++ */
++async function keptAddress(blob: Blob): Promise<BlobAddress> {
++  if (appBridge()?.platform !== 'ios') return blobAddress(blob);
++  const src = await new Promise<string>((resolve, reject) => {
++    const reader = new FileReader();
++    reader.onload = () => resolve(String(reader.result));
++    reader.onerror = () => reject(reader.error);
++    reader.readAsDataURL(blob);
++  });
++  return { src, revoke: () => undefined };
++}
++
+ /** The seek bar's picture: the newest answer to the positions it asks for, cleared when it stops asking. */
+ export interface ThumbnailFeed {
+   /** Asks for the keyframe at or before `ms`, or with null, for none. */
+@@ -101,7 +118,7 @@ export function thumbnailFeed(
+     try {
+       const res = await fetch(thumbnail.src);
+       if (!res.ok) throw new Error(String(res.status));
+-      const address = await blobAddress(await res.blob());
++      const address = await keptAddress(await res.blob());
+       if (stopped) return address.revoke();
+       addresses.push(address);
+       kept = new Map(kept).set(ms, { ...thumbnail, src: address.src });
 diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
-index 3b969c66..10d54738 100644
+index c5c15db..61c9366 100644
 --- a/packages/web/src/lib/settings/index.ts
 +++ b/packages/web/src/lib/settings/index.ts
-@@ -803,6 +803,8 @@ export const settings = {
+@@ -446,6 +446,8 @@ const discord = record(DISCORD_EVENTS, (event) =>
+  */
+ export const settings = {
+   interface: {
++    /** The iOS app's haptic feedback, as a choice changes or a press lands. */
++    haptics: device<boolean>('aiostreams-web-interface-haptics', true),
+     /** A catalog's locale, or `auto` for the system's language. */
+     language: synced<string>(
+       'language',
+@@ -823,6 +825,11 @@ export const settings = {
+       false
+     ),
+     hdrOutput: device<boolean>('aiostreams-web-video-hdr-output', false),
++    /** The iOS app folds a Dolby Vision profile 7 FEL video's enhancement layer into its curves. */
++    dolbyVisionFel: device<boolean>(
++      'aiostreams-web-video-dolby-vision-fel',
++      true
++    ),
+   },
+   audio: {
+     channels: device<AudioChannels>(
+@@ -864,6 +871,10 @@ export const settings = {
        undefined,
        ['aiostreams-app-night-mode']
      ),
 +    /** iOS app: surround sound rendered for headphones rather than folded to stereo. */
 +    binaural: device<boolean>('aiostreams-web-audio-binaural', false),
++    /** The iOS app plays TrueHD Atmos and DTS:X with their heights, as Spatial Audio. */
++    objectAudio: device<boolean>('aiostreams-web-audio-object-audio', true),
      /** Positive plays the sound later than the picture. */
      delayMs: device<number>(
        'aiostreams-web-audio-delay',
 diff --git a/packages/web/src/locales/ar.po b/packages/web/src/locales/ar.po
-index d55073e5..66c85a2b 100644
+index 094299f..5900213 100644
 --- a/packages/web/src/locales/ar.po
 +++ b/packages/web/src/locales/ar.po
-@@ -6306,3 +6306,15 @@ msgstr "سجل مشاهدتك وإجمالياتها."
+@@ -6507,3 +6507,39 @@ msgstr "سجل مشاهدتك وإجمالياتها."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -733,11 +1475,35 @@ index d55073e5..66c85a2b 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "تطبيق iOS"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "ارتفاعات Atmos وDTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "يشغّل TrueHD Atmos وDTS:X بقنوات الارتفاع، كصوت مكاني، بدلًا من 7.1. يتطلب iOS 26، مع ضبط القنوات على تلقائي."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision الملف 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "يدمج طبقة التحسين الكاملة لمقاطع الملف 7 (بعض نسخ UHD Blu-ray) في منحنيات سطوع الصورة، فتظهر تفاصيل أكثر من القرص. يستغرق البدء والتقديم وقتًا أطول قليلًا."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "الاستجابة اللمسية"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "نقرة خفيفة عند اختيار علامة تبويب أو تبديل مفتاح أو الضغط مطولًا، كما في تطبيقات iOS نفسها. تتبع أيضًا إعداد اللمسات في النظام على iPhone."
 diff --git a/packages/web/src/locales/de.po b/packages/web/src/locales/de.po
-index d9324587..32cd6fd9 100644
+index 82a98b9..f6402b5 100644
 --- a/packages/web/src/locales/de.po
 +++ b/packages/web/src/locales/de.po
-@@ -6289,3 +6289,15 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
+@@ -6490,3 +6490,39 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -753,14 +1519,38 @@ index d9324587..32cd6fd9 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "iOS-App"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Höhenkanäle für Atmos und DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Spielt TrueHD Atmos und DTS:X mit ihren Höhenkanälen als 3D-Audio statt als 7.1. Benötigt iOS 26, mit Kanäle auf Automatisch."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision Profil 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Fügt die volle Erweiterungsebene von Profil-7-Videos (manche UHD-Blu-ray-Remuxe) in die Helligkeitskurven des Bildes ein, sodass mehr Details der Disc zu sehen sind. Start und Spulen dauern etwas länger."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Haptisches Feedback"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Ein leichtes Tippen, wenn du einen Tab wählst, einen Schalter umlegst oder lange drückst, wie in den Apps von iOS selbst. Folgt auch der System-Haptik in den Einstellungen des iPhone."
 diff --git a/packages/web/src/locales/el.po b/packages/web/src/locales/el.po
-index a8dabc65..e2b5df26 100644
+index f1e1b4d..660c7ec 100644
 --- a/packages/web/src/locales/el.po
 +++ b/packages/web/src/locales/el.po
-@@ -6279,3 +6279,15 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
+@@ -6417,3 +6417,39 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
  #: src/lib/playback/links.ts
  msgid "YouTube video"
- msgstr ""
+ msgstr "Βίντεο YouTube"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Binaural for headphones"
@@ -773,11 +1563,35 @@ index a8dabc65..e2b5df26 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "Εφαρμογή iOS"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Κανάλια ύψους Atmos και DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Παίζει TrueHD Atmos και DTS:X με τα κανάλια ύψους τους, ως Χωρικό ήχο, αντί για 7.1. Χρειάζεται iOS 26, με τα Κανάλια στο Αυτόματα."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision προφίλ 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Ενσωματώνει το πλήρες στρώμα βελτίωσης των βίντεο προφίλ 7 (ορισμένα remux UHD Blu-ray) στις καμπύλες φωτεινότητας της εικόνας, ώστε να φαίνεται περισσότερη λεπτομέρεια του δίσκου. Η έναρξη και η μετακίνηση αργούν λίγο περισσότερο."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Απτική απόκριση"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Ένα ελαφρύ χτύπημα όταν επιλέγεις καρτέλα, αλλάζεις διακόπτη ή πατάς παρατεταμένα, όπως στις εφαρμογές του ίδιου του iOS. Ακολουθεί και την Απτική συστήματος στις ρυθμίσεις του iPhone."
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 8744807f..9885e00e 100644
+index 99f411f..a8c5f43 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -6463,3 +6463,15 @@ msgstr "Your watch history and totals."
+@@ -6648,3 +6648,39 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube video"
@@ -793,11 +1607,35 @@ index 8744807f..9885e00e 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "iOS app"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Atmos and DTS:X heights"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision profile 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Haptic feedback"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 diff --git a/packages/web/src/locales/es.po b/packages/web/src/locales/es.po
-index 625c422c..4f933039 100644
+index ad0d3ae..cd89fa5 100644
 --- a/packages/web/src/locales/es.po
 +++ b/packages/web/src/locales/es.po
-@@ -6310,3 +6310,15 @@ msgstr "Tu historial de visualizaciones y totales."
+@@ -6511,3 +6511,39 @@ msgstr "Tu historial de visualizaciones y totales."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -813,11 +1651,35 @@ index 625c422c..4f933039 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "iOS app"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Alturas de Atmos y DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Reproduce TrueHD Atmos y DTS:X con sus canales de altura, como audio espacial, en lugar de como 7.1. Requiere iOS 26, con Canales en Automático."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision perfil 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Incorpora la capa de mejora completa de los vídeos de perfil 7 (algunos remux de UHD Blu-ray) a las curvas de brillo de la imagen, para que se vea más detalle del disco. Empezar y avanzar tarda un poco más."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Respuesta háptica"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Un toque suave al elegir una pestaña, cambiar un interruptor o mantener pulsado, como en las apps del propio iOS. También sigue la háptica del sistema en los ajustes del iPhone."
 diff --git a/packages/web/src/locales/fr.po b/packages/web/src/locales/fr.po
-index e2204a19..ebf24e04 100644
+index 669cd7e..e0f61b4 100644
 --- a/packages/web/src/locales/fr.po
 +++ b/packages/web/src/locales/fr.po
-@@ -6362,3 +6362,15 @@ msgstr "Votre historique de visionnage et totaux."
+@@ -6563,3 +6563,39 @@ msgstr "Votre historique de visionnage et totaux."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -833,11 +1695,35 @@ index e2204a19..ebf24e04 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "Application iOS"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Hauteurs Atmos et DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Lit TrueHD Atmos et DTS:X avec leurs canaux de hauteur, en audio spatial, au lieu de 7.1. Nécessite iOS 26, avec Canaux sur Automatique."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision profil 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Intègre la couche d'amélioration complète des vidéos de profil 7 (certains remux UHD Blu-ray) aux courbes de luminosité de l'image, pour montrer davantage de détails du disque. Le démarrage et les déplacements prennent un peu plus de temps."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Retour haptique"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Une légère vibration quand vous choisissez un onglet, basculez un interrupteur ou maintenez le doigt appuyé, comme dans les apps d'iOS. Suit aussi les retours haptiques du système dans les réglages de l'iPhone."
 diff --git a/packages/web/src/locales/id.po b/packages/web/src/locales/id.po
-index 643e4cac..bd2bf631 100644
+index 1ee6be3..67aa4d3 100644
 --- a/packages/web/src/locales/id.po
 +++ b/packages/web/src/locales/id.po
-@@ -6329,3 +6329,15 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
+@@ -6530,3 +6530,39 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -853,11 +1739,35 @@ index 643e4cac..bd2bf631 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "Aplikasi iOS"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Ketinggian Atmos dan DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Memutar TrueHD Atmos dan DTS:X dengan saluran ketinggiannya, sebagai Audio Spasial, bukan sebagai 7.1. Memerlukan iOS 26, dengan Saluran diatur ke Otomatis."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision profil 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Menggabungkan lapisan peningkatan penuh dari video profil 7 (beberapa remux UHD Blu-ray) ke kurva kecerahan gambar, sehingga lebih banyak detail disk yang terlihat. Memulai dan menggeser sedikit lebih lama."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Umpan balik haptik"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Ketukan ringan saat Anda memilih tab, mengubah sakelar, atau menekan lama, seperti di aplikasi bawaan iOS. Juga mengikuti Haptik Sistem di pengaturan iPhone."
 diff --git a/packages/web/src/locales/it.po b/packages/web/src/locales/it.po
-index 167892f7..743dc34e 100644
+index 6832d7d..d91497a 100644
 --- a/packages/web/src/locales/it.po
 +++ b/packages/web/src/locales/it.po
-@@ -6231,3 +6231,15 @@ msgstr "Cronologia di visione e totali."
+@@ -6412,3 +6412,39 @@ msgstr "Cronologia di visione e totali."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -873,14 +1783,38 @@ index 167892f7..743dc34e 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "App iOS"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Altezze Atmos e DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Riproduce TrueHD Atmos e DTS:X con i canali di altezza, come audio spaziale, invece che come 7.1. Richiede iOS 26, con Canali su Automatico."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision profilo 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Integra il livello di miglioramento completo dei video di profilo 7 (alcuni remux UHD Blu-ray) nelle curve di luminosità dell'immagine, così si vede più dettaglio del disco. Avvio e spostamenti richiedono un po' più di tempo."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Feedback aptico"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Un leggero tocco quando scegli una scheda, attivi un interruttore o tieni premuto, come nelle app di iOS. Segue anche il feedback aptico di sistema nelle impostazioni dell'iPhone."
 diff --git a/packages/web/src/locales/ms.po b/packages/web/src/locales/ms.po
-index f091c67f..81e60fc0 100644
+index 6d5004e..3c5bc4f 100644
 --- a/packages/web/src/locales/ms.po
 +++ b/packages/web/src/locales/ms.po
-@@ -6279,3 +6279,15 @@ msgstr "Sejarah tontonan dan jumlah anda."
+@@ -6412,3 +6412,39 @@ msgstr "Sejarah tontonan dan jumlah anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
- msgstr ""
+ msgstr "Video YouTube"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Binaural for headphones"
@@ -893,14 +1827,38 @@ index f091c67f..81e60fc0 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "Aplikasi iOS"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Ketinggian Atmos dan DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Memainkan TrueHD Atmos dan DTS:X dengan saluran ketinggiannya, sebagai Audio Ruang, bukannya sebagai 7.1. Memerlukan iOS 26, dengan Saluran pada Automatik."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision profil 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Menggabungkan lapisan peningkatan penuh video profil 7 (sesetengah remux UHD Blu-ray) ke dalam lengkung kecerahan gambar, supaya lebih banyak perincian cakera kelihatan. Bermula dan menganjak mengambil masa sedikit lebih lama."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Maklum balas haptik"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Ketukan ringan apabila anda memilih tab, menukar suis atau tekan lama, seperti dalam apl iOS sendiri. Turut mengikut Haptik Sistem dalam tetapan iPhone."
 diff --git a/packages/web/src/locales/pl.po b/packages/web/src/locales/pl.po
-index 37038132..43f3d899 100644
+index 7aa5658..ea9d580 100644
 --- a/packages/web/src/locales/pl.po
 +++ b/packages/web/src/locales/pl.po
-@@ -6279,3 +6279,15 @@ msgstr "Twoja historia oglądania i podsumowania."
+@@ -6417,3 +6417,39 @@ msgstr "Twoja historia oglądania i podsumowania."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
- msgstr ""
+ msgstr "Wideo z YouTube"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Binaural for headphones"
@@ -913,14 +1871,38 @@ index 37038132..43f3d899 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "Aplikacja iOS"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Kanały wysokości Atmos i DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Odtwarza TrueHD Atmos i DTS:X z kanałami wysokości, jako dźwięk przestrzenny, zamiast jako 7.1. Wymaga iOS 26 i ustawienia Kanały na Automatycznie."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision profil 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Włącza pełną warstwę rozszerzającą filmów w profilu 7 (niektóre remuksy UHD Blu-ray) do krzywych jasności obrazu, dzięki czemu widać więcej szczegółów z płyty. Start i przewijanie trwają nieco dłużej."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Reakcje haptyczne"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Lekkie stuknięcie przy wyborze karty, przełączaniu przełącznika lub przytrzymaniu, jak w aplikacjach samego iOS. Uwzględnia też ustawienie haptyki systemu w ustawieniach iPhone'a."
 diff --git a/packages/web/src/locales/pt-BR.po b/packages/web/src/locales/pt-BR.po
-index e216e5ac..ab81a2d7 100644
+index 313ef47..96c4b95 100644
 --- a/packages/web/src/locales/pt-BR.po
 +++ b/packages/web/src/locales/pt-BR.po
-@@ -6274,3 +6274,15 @@ msgstr "Seu histórico de exibição e totais."
+@@ -6417,3 +6417,39 @@ msgstr "Seu histórico de exibição e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
- msgstr ""
+ msgstr "Vídeo do YouTube"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Binaural for headphones"
@@ -933,11 +1915,35 @@ index e216e5ac..ab81a2d7 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "App iOS"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Alturas de Atmos e DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Reproduz TrueHD Atmos e DTS:X com seus canais de altura, como áudio espacial, em vez de como 7.1. Requer iOS 26, com Canais em Automático."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision perfil 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Incorpora a camada de aprimoramento completa dos vídeos de perfil 7 (alguns remux de UHD Blu-ray) às curvas de brilho da imagem, para mostrar mais detalhes do disco. Iniciar e avançar demora um pouco mais."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Resposta tátil"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Um toque leve ao escolher uma aba, alternar um botão ou manter pressionado, como nos próprios apps do iOS. Também segue a opção Tátil do Sistema nos ajustes do iPhone."
 diff --git a/packages/web/src/locales/pt.po b/packages/web/src/locales/pt.po
-index d4c043af..0eefc390 100644
+index 5379dda..27b5ed4 100644
 --- a/packages/web/src/locales/pt.po
 +++ b/packages/web/src/locales/pt.po
-@@ -6348,3 +6348,15 @@ msgstr "O seu histórico e totais."
+@@ -6549,3 +6549,39 @@ msgstr "O seu histórico e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -953,11 +1959,35 @@ index d4c043af..0eefc390 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "App iOS"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Alturas de Atmos e DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Reproduz TrueHD Atmos e DTS:X com os seus canais de altura, como áudio espacial, em vez de 7.1. Requer iOS 26, com Canais em Automático."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision perfil 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Incorpora a camada de melhoria completa dos vídeos de perfil 7 (alguns remux de UHD Blu-ray) nas curvas de brilho da imagem, para mostrar mais detalhe do disco. Iniciar e avançar demora um pouco mais."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Resposta tátil"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Um toque leve ao escolher um separador, alternar um interruptor ou manter premido, como nas apps do próprio iOS. Segue também a opção Tátil do sistema nas definições do iPhone."
 diff --git a/packages/web/src/locales/ro.po b/packages/web/src/locales/ro.po
-index 8af477e2..7d3dd150 100644
+index bf57362..a5f67cc 100644
 --- a/packages/web/src/locales/ro.po
 +++ b/packages/web/src/locales/ro.po
-@@ -6306,3 +6306,15 @@ msgstr "Istoricul tău de vizionare și totalurile."
+@@ -6507,3 +6507,39 @@ msgstr "Istoricul tău de vizionare și totalurile."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -973,11 +2003,35 @@ index 8af477e2..7d3dd150 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "Aplicația iOS"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Înălțimi Atmos și DTS:X"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "Redă TrueHD Atmos și DTS:X cu canalele lor de înălțime, ca audio spațial, în loc de 7.1. Necesită iOS 26, cu Canale pe Automat."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision profil 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Integrează stratul complet de îmbunătățire al videoclipurilor cu profil 7 (unele remuxuri UHD Blu-ray) în curbele de luminozitate ale imaginii, ca să se vadă mai multe detalii de pe disc. Pornirea și derularea durează puțin mai mult."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Feedback haptic"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "O atingere ușoară când alegi o filă, comuți un buton sau ții apăsat, ca în aplicațiile iOS. Urmează și setarea Haptic sistem din configurările iPhone-ului."
 diff --git a/packages/web/src/locales/tr.po b/packages/web/src/locales/tr.po
-index 94041e04..57ca6d09 100644
+index b8b8694..32985ab 100644
 --- a/packages/web/src/locales/tr.po
 +++ b/packages/web/src/locales/tr.po
-@@ -6358,3 +6358,15 @@ msgstr "İzleme geçmişin ve toplamların."
+@@ -6559,3 +6559,39 @@ msgstr "İzleme geçmişin ve toplamların."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -993,11 +2047,35 @@ index 94041e04..57ca6d09 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "iOS uygulaması"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Atmos ve DTS:X yükseklikleri"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "TrueHD Atmos ve DTS:X'i 7.1 yerine yükseklik kanallarıyla, Uzamsal Ses olarak oynatır. iOS 26 ve Kanallar'ın Otomatik olması gerekir."
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision profil 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "Profil 7 videoların (bazı UHD Blu-ray remux'ları) tam geliştirme katmanını görüntünün parlaklık eğrilerine katar, böylece diskin daha fazla ayrıntısı görünür. Başlatma ve atlama biraz daha uzun sürer."
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "Dokunsal geri bildirim"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "Bir sekme seçtiğinizde, bir anahtarı değiştirdiğinizde veya basılı tuttuğunuzda, iOS'un kendi uygulamalarındaki gibi hafif bir dokunuş. iPhone ayarlarındaki Sistem Dokunuşları'nı da izler."
 diff --git a/packages/web/src/locales/zh-Hans.po b/packages/web/src/locales/zh-Hans.po
-index 7bb3d1f1..c3c54e74 100644
+index f881ae2..04aa0cb 100644
 --- a/packages/web/src/locales/zh-Hans.po
 +++ b/packages/web/src/locales/zh-Hans.po
-@@ -6367,3 +6367,15 @@ msgstr "你的观看历史和统计数据。"
+@@ -6568,3 +6568,39 @@ msgstr "你的观看历史和统计数据。"
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -1013,3 +2091,157 @@ index 7bb3d1f1..c3c54e74 100644
 +#: src/app/settings/about.tsx
 +msgid "iOS app"
 +msgstr "iOS 应用"
++
++#: src/app/settings/audio.tsx
++msgid "Atmos and DTS:X heights"
++msgstr "Atmos 和 DTS:X 高度声道"
++
++#: src/app/settings/audio.tsx
++msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
++msgstr "以空间音频播放 TrueHD Atmos 和 DTS:X 及其高度声道，而不是 7.1。需要 iOS 26，且频道设为自动。"
++
++#: src/app/settings/player.tsx
++msgid "Dolby Vision profile 7 FEL"
++msgstr "Dolby Vision 配置文件 7 FEL"
++
++#: src/app/settings/player.tsx
++msgid "Folds the full enhancement layer of profile 7 videos (some UHD Blu-ray remuxes) into the picture's brightness curves, so more of the disc's detail shows. Starts and seeks take a little longer."
++msgstr "将配置文件 7 视频（部分 UHD Blu-ray 原盘）的完整增强层融入画面的亮度曲线，呈现更多光盘细节。开始播放和跳转会稍慢一些。"
++
++#: src/app/settings/interface.tsx
++msgid "Haptic feedback"
++msgstr "触感反馈"
++
++#: src/app/settings/interface.tsx
++msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++msgstr "选择标签、切换开关或长按时轻触一下，与 iOS 自带的 App 一致。也会遵循 iPhone 设置中的系统触感。"
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index 44d50a3..2558214 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -509,6 +509,125 @@ html[data-art-wash][data-art-glass='liquid']:not(.playing)
+     inset -12px -12px 24px -16px rgb(0 0 0 / 0.32),
+     0 12px 32px -12px rgb(0 0 0 / 0.6);
+ }
++/*
++ * Liquid glass in the iOS app, where nothing behind can bend: clear rather than
++ * frosted, the light catching its top edge and running off down its sides, with
++ * a sheen across it. Cards, tabs and fields sit over the artwork, which is
++ * already blurred, so they barely soften it; menus and sheets over the page
++ * soften more, to stay readable.
++ */
++html[data-host='ios-app'][data-art-wash][data-art-glass='liquid']:not(.playing)
++  :is(
++    .UI-Popover__root,
++    .UI-DropdownMenu__root,
++    .UI-DropdownMenu__subContent,
++    .UI-ContextMenu__root,
++    .UI-Select__content,
++    .UI-Tooltip__root,
++    .UI-Modal__content,
++    .UI-Drawer__content,
++    [data-ui='settings-card-body'],
++    [data-ui='settings-tab-group'],
++    [data-ui='pill-tabs']
++  ) {
++  background-color: rgb(255 255 255 / 0.02);
++  background-image:
++    linear-gradient(
++      125deg,
++      rgb(255 255 255 / 0.16) 0%,
++      rgb(255 255 255 / 0.04) 22%,
++      rgb(255 255 255 / 0) 45%,
++      rgb(255 255 255 / 0) 70%,
++      rgb(255 255 255 / 0.06) 100%
++    ),
++    linear-gradient(to bottom, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0) 30%);
++  border-color: rgb(255 255 255 / 0.14);
++  border-top-color: rgb(255 255 255 / 0.42);
++  border-bottom-color: rgb(255 255 255 / 0.08);
++  box-shadow:
++    inset 0 1px 0 rgb(255 255 255 / 0.35),
++    inset 1px 0 0 rgb(255 255 255 / 0.12),
++    inset -1px 0 0 rgb(255 255 255 / 0.06),
++    inset 0 -1px 0 rgb(255 255 255 / 0.05),
++    inset 0 0 18px rgb(255 255 255 / 0.05),
++    0 16px 40px -16px rgb(0 0 0 / 0.45);
++  backdrop-filter: blur(2px) saturate(1.8) brightness(1.06);
++}
++/* Rows are parted by a hairline of light, not a dark band. */
++html[data-host='ios-app'][data-art-wash][data-art-glass='liquid']:not(.playing)
++  [data-ui='settings-tab-group']
++  > * + * {
++  border-color: rgb(255 255 255 / 0.08) !important;
++  border-top-width: 1px !important;
++}
++html[data-host='ios-app'][data-art-wash][data-art-glass='liquid']:not(.playing)
++  :is(
++    .UI-Popover__root,
++    .UI-DropdownMenu__root,
++    .UI-DropdownMenu__subContent,
++    .UI-ContextMenu__root,
++    .UI-Select__content,
++    .UI-Tooltip__root,
++    .UI-Modal__content,
++    .UI-Drawer__content
++  ) {
++  background-color: rgb(16 16 22 / 0.16);
++  backdrop-filter: blur(9px) saturate(1.9) brightness(0.92);
++  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
++}
++html[data-host='ios-app'][data-art-wash][data-art-glass='liquid']:not(.playing)
++  .UI-Input__root {
++  --paper: rgb(0 0 0 / 0.14);
++}
++/* The iOS app draws this bar as the system's glass; the page's stays, unseen, to be tapped. */
++[data-ui='mobile-nav'][data-native] .glass-surface {
++  background: none !important;
++  border-color: transparent !important;
++  box-shadow: none !important;
++  backdrop-filter: none !important;
++}
++[data-ui='mobile-nav'][data-native] .glass-surface * {
++  opacity: 0 !important;
++}
++/*
++ * The iOS app draws the page under the status bar and the home indicator
++ * (viewport-fit=cover), so a dialog's scrolling box keeps clear of them: with no
++ * padding on a phone, a dialog taller than the screen started under the clock.
++ * On a wider screen, at least the box's own 1rem. Not the versions dialog, which
++ * fills a phone's screen and keeps clear of both itself.
++ */
++@media (max-width: 767px) {
++  html[data-host='ios-app'] .UI-Modal__overlay > div:not(:has(> [data-name='versions'])) {
++    padding: env(safe-area-inset-top) env(safe-area-inset-right)
++      env(safe-area-inset-bottom) env(safe-area-inset-left);
++  }
++}
++/*
++ * A side panel from the right (the player's episodes, chapters and channels;
++ * not the versions, which keep their own layout) runs to the screen's edge, and
++ * its close button sat 8px from it and 12px from the top: in the screen's
++ * rounded corner, where part of it is off the glass, so taps on it missed. Its
++ * contents keep clear of the corner, and the close button moves in with them.
++ * By a fixed amount, not the side's safe area: iOS gives both sides in landscape
++ * the Dynamic Island's inset, about 59pt, which left a wide empty band on the
++ * side without it.
++ */
++html[data-host='ios-app'] .UI-Drawer__content[data-side='right']:not([data-name='versions']) {
++  padding-top: 0.5rem;
++  padding-inline-end: 0.75rem;
++}
++html[data-host='ios-app'] .UI-Drawer__content[data-side='right']:not([data-name='versions']) > .UI-Drawer__close {
++  top: calc(1.25rem + env(safe-area-inset-top));
++  inset-inline-end: 1.25rem;
++}
++@media (min-width: 768px) {
++  html[data-host='ios-app'] .UI-Modal__overlay > div {
++    padding: max(1rem, env(safe-area-inset-top))
++      max(1rem, env(safe-area-inset-right))
++      max(1rem, env(safe-area-inset-bottom))
++      max(1rem, env(safe-area-inset-left));
++  }
++}
+ /* Fields sit recessed in the glass rather than being glass themselves. */
+ html[data-art-wash][data-art-glass]:not(.playing) .UI-Input__root {
+   --paper: rgb(0 0 0 / 0.25);

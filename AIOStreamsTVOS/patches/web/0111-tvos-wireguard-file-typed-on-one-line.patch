@@ -1,0 +1,80 @@
+diff --git a/packages/web/src/app/settings/streaming.tsx b/packages/web/src/app/settings/streaming.tsx
+index 58643a3..abcd598 100644
+--- a/packages/web/src/app/settings/streaming.tsx
++++ b/packages/web/src/app/settings/streaming.tsx
+@@ -9,7 +9,7 @@ import { TextInput } from '@aiostreams/ui/text-input';
+ import { Textarea } from '@aiostreams/ui/textarea';
+ import { formatBytes, formatSpeed } from '@aiostreams/ui/core/format';
+ import { currentHost } from '@/lib/hosts';
+-import { appBridge } from '@/lib/hosts/shell/bridge';
++import { appBridge, appleTv } from '@/lib/hosts/shell/bridge';
+ import {
+   settings,
+   useSetting,
+@@ -132,6 +132,25 @@ function UserAgentInput() {
+   );
+ }
+ 
++/*
++ * A .conf pasted through the Apple TV's keyboard arrives as one line, and the engine reads a `#` to
++ * the end of its line, so a comment such as `# Device: …` would swallow every setting after it. The
++ * lines are put back before each section and each setting wg-quick names, matched as wg-quick writes
++ * them, as the keyboard may drop the space between them too. A base64 key's one `=` comes last, after
++ * one of AEIMQUYcgkosw048, so a name ending otherwise can't be read out of a key, and the others but
++ * MTU are 6 letters or more, which a key holds by chance about once in a billion. MTU splits only
++ * after a space or a section (AIOStreamsTVOS).
++ */
++const WIREGUARD_LINE =
++  /\s*(\[(?:Interface|Peer)\]|(?:(?<![^\s\]])MTU|PrivateKey|Address|DNS|ListenPort|Table|FwMark|PreUp|PostUp|PreDown|PostDown|SaveConfig|PublicKey|PresharedKey|AllowedIPs|Endpoint|PersistentKeepalive)\s*=)/g;
++
++/** The file with its lines: one that has them is kept as it is. */
++function wireguardLines(text: string): string {
++  const trimmed = text.trim();
++  if (trimmed.includes('\n')) return trimmed;
++  return trimmed.replace(WIREGUARD_LINE, '\n$1').trim();
++}
++
+ function WireguardModal({
+   open,
+   onClose,
+@@ -160,7 +179,8 @@ function WireguardModal({
+         <Textarea
+           label={t`File`}
+           value={text}
+-          onValueChange={setText}
++          // The keyboard hands the whole text back at once, so its lines show before it's saved.
++          onValueChange={(next) => setText(appleTv() ? wireguardLines(next) : next)}
+           rows={8}
+           spellCheck={false}
+           className="font-mono text-sm"
+@@ -177,19 +197,22 @@ function WireguardModal({
+           }}
+         />
+         <div className="flex flex-wrap gap-3">
+-          <Button
+-            intent="gray-outline"
+-            className="flex-1 rounded-full"
+-            onClick={() => file.current?.click()}
+-          >
+-            <Trans>Import a file</Trans>
+-          </Button>
++          {/* tvOS has no files to pick from (AIOStreamsTVOS). */}
++          {!appleTv() && (
++            <Button
++              intent="gray-outline"
++              className="flex-1 rounded-full"
++              onClick={() => file.current?.click()}
++            >
++              <Trans>Import a file</Trans>
++            </Button>
++          )}
+           <Button
+             intent="white"
+             className="flex-1 rounded-full"
+             disabled={!complete}
+             onClick={() => {
+-              onSave(text.trim());
++              onSave(wireguardLines(text));
+               onClose();
+             }}
+           >

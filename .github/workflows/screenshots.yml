@@ -1,9 +1,15 @@
 name: Screenshots
 
-# Photographs both apps in the simulators against the demo server, whose catalogue and artwork are
-# made up (tools/demo-server). Run by hand from the Actions tab; the pictures come back as an artifact.
+# Photographs both apps in the simulators against the demo server, whose catalogue is public domain
+# and Creative Commons films and shows (tools/demo-server). Run by hand from the Actions tab; the
+# pictures come back as an artifact.
 on:
   workflow_dispatch:
+    inputs:
+      shot:
+        description: Only this one picture, such as iphone-home (not pushed to the screenshots branch)
+        required: false
+        default: ''
 
 permissions:
   # Pushes the pictures to the screenshots branch, where they can be looked at and picked from.
@@ -11,14 +17,16 @@ permissions:
 
 jobs:
   screenshots:
-    runs-on: macos-26
+    # Xcode 27, as the app builds with (AetherEngine needs its SDK).
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
 
       - name: Select Xcode
         run: |
-          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app | sort -V | tail -n 1)
+          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app | grep -vi beta | sort -V | tail -n 1)
+          [ -n "$xcode" ] || xcode=$(ls -d /Applications/Xcode_2[6-9]*.app | sort -V | tail -n 1)
           sudo xcode-select -s "$xcode"
           xcodebuild -version
           xcrun simctl list runtimes
@@ -33,12 +41,28 @@ jobs:
       - name: Build the web app
         run: scripts/build-web.sh
 
+      # The torrent and usenet engine for the iOS app; the compiled crates are kept between runs.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/engine/target
+          key: engine-${{ runner.os }}-${{ hashFiles('native/engine/Cargo.lock', 'native/engine/src/**') }}
+          restore-keys: engine-${{ runner.os }}-
+      - name: Build the engine
+        run: |
+          command -v rustup >/dev/null || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.cargo/bin:$PATH"; }
+          scripts/build-engine.sh
+
       - name: Install tools
         run: |
           brew install xcodegen ffmpeg
           python3 -m pip install --break-system-packages pillow
 
       - name: Take the screenshots
+        env:
+          SHOT: ${{ inputs.shot }}
         run: scripts/screenshots.sh
 
       - name: Demo server log
@@ -53,7 +77,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Push to the screenshots branch
-        if: always()
+        if: always() && inputs.shot == ''
         run: |
           shopt -s nullglob
           files=(build/screenshots/*.png build/demo-server.log)

@@ -1,0 +1,94 @@
+diff --git a/packages/web/src/app/live-tv/_components/guide.tsx b/packages/web/src/app/live-tv/_components/guide.tsx
+index 4c9ab23..7d22986 100644
+--- a/packages/web/src/app/live-tv/_components/guide.tsx
++++ b/packages/web/src/app/live-tv/_components/guide.tsx
+@@ -23,7 +23,10 @@ const HALF_HOUR = 30 * MINUTE;
+ const CHUNK_PX = 600;
+ /** Room kept between the active programme and the edges as keys move it. */
+ const EDGE_PX = 80;
+-const EDGE_ROWS = 2;
++
++/** The rows wholly in sight below the ruler; at least one. */
++const rowsShown = (height: number) =>
++  Math.max(1, Math.floor((height - RULER) / ROW));
+ 
+ const xOf = (at: number, dayStart: number) =>
+   ((at - dayStart) / MINUTE) * PX_PER_MINUTE;
+@@ -189,23 +192,35 @@ export function Guide({
+   const focusSpan = React.useRef({ start: focusStart, end: focusEnd });
+   focusSpan.current = { start: focusStart, end: focusEnd };
+ 
+-  // Follows the focus only as it moves: a scroll that loads other rows' programmes leaves it be.
++  /*
++   * Follows the focus only as it moves: a scroll that loads other rows' programmes leaves it be.
++   * The rows go by the page, in whole rows (AIOStreamsTVOS): the grid stays still while the focus
++   * moves within the rows in sight, and only past the last one in sight does the next page come
++   * up, with the focus on its first row; up past the first, the page before, with the focus on its
++   * last. Kept two rows from the edges before, it scrolled with nearly every press, and to places
++   * between rows, so the top row sat half under the ruler, its programmes cut off beside a
++   * channel name centred in the whole row.
++   */
+   React.useLayoutEffect(() => {
+     const el = scroller.current;
+     if (!el || !el.clientHeight) return;
+-    const top = focus.row * ROW;
+-    const margin = EDGE_ROWS * ROW;
+-    const visible = el.clientHeight - RULER;
+-    if (top - margin < el.scrollTop) el.scrollTop = Math.max(0, top - margin);
+-    else if (top + ROW + margin > el.scrollTop + visible)
+-      el.scrollTop = top + ROW + margin - visible;
++    const shownRows = rowsShown(el.clientHeight);
++    const lastFirst = Math.max(0, total - shownRows);
++    const firstRow = Math.min(lastFirst, Math.round(el.scrollTop / ROW));
++    let toFirst = firstRow;
++    if (focus.row < firstRow)
++      toFirst = Math.max(0, focus.row - shownRows + 1);
++    else if (focus.row >= firstRow + shownRows)
++      toFirst = Math.min(lastFirst, focus.row);
++    // Whole rows only, even where nothing moved, so the top row never sits under the ruler.
++    if (el.scrollTop !== toFirst * ROW) el.scrollTop = toFirst * ROW;
+     // Only a programme out of sight moves the time, so up and down keep it.
+     const from = xOf(focusSpan.current.start, dayStart);
+     const to = xOf(focusSpan.current.end, dayStart);
+     const shown = el.clientWidth - CHANNEL_COLUMN;
+     if (to < el.scrollLeft + EDGE_PX || from > el.scrollLeft + shown - EDGE_PX)
+       el.scrollLeft = Math.max(0, from - EDGE_PX);
+-  }, [focus.row, focus.at, dayStart]);
++  }, [focus.row, focus.at, dayStart, total, view.height]);
+ 
+   const go = (row: number, at = focus.at) =>
+     setFocus({ row: Math.max(0, Math.min(total - 1, row)), at });
+@@ -227,7 +242,8 @@ export function Guide({
+   };
+   const onKeyDown = (e: React.KeyboardEvent) => {
+     if (e.altKey || e.ctrlKey || e.metaKey) return;
+-    const pageRows = Math.max(1, Math.floor((view.height - RULER) / ROW) - 1);
++    // A page of rows, as the grid moves by.
++    const pageRows = rowsShown(view.height);
+     switch (e.key) {
+       case 'ArrowDown':
+         if (focus.row < total - 1) go(focus.row + 1);
+@@ -296,6 +312,11 @@ export function Guide({
+   }
+ 
+   const nowX = now >= dayStart && now < dayEnd ? xOf(now, dayStart) : null;
++  // Room below the last row for the part of a row the grid's height leaves over, so the last page
++  // also starts on a whole row rather than wherever the scroll's end falls.
++  const leftOver = view.height
++    ? Math.max(0, view.height - RULER - rowsShown(view.height) * ROW)
++    : 0;
+   return (
+     <div
+       ref={scroller}
+@@ -330,7 +351,10 @@ export function Guide({
+         openMenu({ item: channel }, e);
+       }}
+     >
+-      <div className="relative" style={{ width, height: RULER + total * ROW }}>
++      <div
++        className="relative"
++        style={{ width, height: RULER + total * ROW + leftOver }}
++      >
+         <Ruler dayStart={dayStart} left={left} right={right} />
+         {rows}
+         {nowX !== null && (

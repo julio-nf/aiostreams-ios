@@ -1,0 +1,52 @@
+diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
+index 04c5e6b..3f0526e 100644
+--- a/packages/web/src/app/player/page.tsx
++++ b/packages/web/src/app/player/page.tsx
+@@ -468,6 +468,31 @@ function useEnded(item: BaseItemDto, mini: boolean, close?: () => void) {
+   return { stop, onEnded, connect };
+ }
+ 
++/**
++ * A programme that was still on air when it opened, as one played from its start is, goes on to its
++ * channel's live edge when its archive ends, rather than stopping there: the archive plays behind
++ * the channel, and what it reaches is what the channel is showing now. One that had ended before it
++ * opened, an earlier programme watched, stops as it did. Returns whether it went on
++ * (AIOStreamsTVOS).
++ */
++function useGoLive(item: BaseItemDto): () => boolean {
++  const opened = React.useRef({ id: item.Id, at: Date.now() });
++  if (opened.current.id !== item.Id)
++    opened.current = { id: item.Id, at: Date.now() };
++  return () => {
++    const channelId = item.ChannelId;
++    const ends = item.EndDate ? Date.parse(item.EndDate) : NaN;
++    if (item.Type !== 'Program' || !channelId || !(opened.current.at < ends))
++      return false;
++    playOn({
++      itemId: channelId,
++      sourceId: lastVersions.get(channelId)?.id ?? '',
++      startMs: 0,
++    });
++    return true;
++  };
++}
++
+ function useSwitchVersion(
+   item: BaseItemDto,
+   source: SourceInfo,
+@@ -944,8 +969,14 @@ function Player({
+       minimise();
+     else stop();
+   };
++  const goLive = useGoLive(item);
++  const latestGoLive = React.useRef(goLive);
++  latestGoLive.current = goLive;
+   const onEnded = React.useCallback(() => {
+-    if (!playlistItemId) return ended.onEnded();
++    if (!playlistItemId) {
++      if (latestGoLive.current()) return;
++      return ended.onEnded();
++    }
+     const state = party.state();
+     const more = !!state && state.queue.length > state.playingIndex + 1;
+     party.request(

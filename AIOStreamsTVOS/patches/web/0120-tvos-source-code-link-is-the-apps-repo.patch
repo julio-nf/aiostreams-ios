@@ -1,0 +1,23 @@
+diff --git a/packages/web/src/app/settings/about.tsx b/packages/web/src/app/settings/about.tsx
+index e724d6a..4eb1fbe 100644
+--- a/packages/web/src/app/settings/about.tsx
++++ b/packages/web/src/app/settings/about.tsx
+@@ -19,6 +19,9 @@ import { DOCS_URL } from './_components/common';
+ 
+ const REPO_URL = 'https://github.com/Viren070/AIOStreams';
+ 
++/** Where this Apple TV app is made, rather than the web app it is built on (AIOStreamsTVOS). */
++const TV_REPO_URL = 'https://github.com/wizaarddlabs/aiostreams-applebuilds';
++
+ /** The desktop app's stable release, whose notes link each download. */
+ const DESKTOP_DOWNLOAD_URL = `${REPO_URL}/releases/tag/desktop`;
+ 
+@@ -26,7 +29,7 @@ const links = () => [
+   {
+     name: t`Source code`,
+     help: t`Where the app is made, and where to report a problem.`,
+-    url: REPO_URL,
++    url: appleTv() ? TV_REPO_URL : REPO_URL,
+   },
+   {
+     name: t`Documentation`,

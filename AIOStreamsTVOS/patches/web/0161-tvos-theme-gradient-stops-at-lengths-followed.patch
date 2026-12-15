@@ -1,0 +1,55 @@
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index 390f3a9..2d8e5d4 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -1433,20 +1433,42 @@ function layersOf(
+       angle = n * per[turn[2] as keyof typeof per];
+       args.shift();
+     }
++    // The gradient line's length, which a stop at a length is a share of (AIOStreamsTVOS): a theme's
++    // fade as long as so many rems (`calc(30rem * 0.1)`), which the page computes to pixels.
++    const radians = (angle * Math.PI) / 180;
++    const line =
++      Math.abs((box?.width ?? innerWidth) * Math.sin(radians)) +
++      Math.abs((box?.height ?? innerHeight) * Math.cos(radians));
++    /** A stop's position as a share of the line: a percentage, pixels or both, or null for none. */
++    const stopAt = (text: string) => {
++      const plain = /^calc\((-?[\d.]+)px\)$/.exec(text.trim());
++      const length = plain ? { px: Number(plain[1]), pct: 0 } : lengthOf(text);
++      if (!length) return null;
++      if (length.px !== 0 && !(line > 0)) return null;
++      return length.pct / 100 + (length.px === 0 ? 0 : length.px / line);
++    };
+     const stops: (Omit<Stop, 'at'> & { at: number | null })[] = [];
+     for (const arg of args) {
+-      // A colour hint between stops (a bare percentage) is left out.
+-      if (/^-?[\d.]+%$/.test(arg)) continue;
+-      const m = /^(.*?)(?:\s+(-?[\d.]+)%)?(?:\s+(-?[\d.]+)%)?$/s.exec(arg);
+-      const colour = m && rgba(m[1]);
+-      // A stop at a length rather than a percentage: not drawn.
+-      if (!m || !colour || /\d(px|em|rem|vh|vw)\b/.test(arg)) {
++      // A colour hint between stops (a bare position) is left out.
++      if (stopAt(arg) !== null) continue;
++      // The colour, then up to two positions, each a percentage, pixels or `calc()` of the two.
++      const parts = arg.trim().split(/\s+(?![^(]*\))/);
++      const places: number[] = [];
++      while (parts.length > 1 && places.length < 2) {
++        const position = stopAt(parts[parts.length - 1]);
++        if (position === null) break;
++        places.unshift(position);
++        parts.pop();
++      }
++      const colour = rgba(parts.join(' '));
++      // A stop at a length the page didn't compute to pixels (or a colour the canvas can't read): not drawn.
++      if (!colour || /\d(em|rem|vh|vw)\b/.test(arg)) {
+         // eslint-disable-next-line lingui/no-unlocalized-strings -- the app menu's report, in English throughout
+         drop('linear-gradient() with a stop at a length');
+         return;
+       }
+-      stops.push({ ...colour, at: m[2] === undefined ? null : Number(m[2]) / 100 });
+-      if (m[3] !== undefined) stops.push({ ...colour, at: Number(m[3]) / 100 });
++      stops.push({ ...colour, at: places[0] ?? null });
++      if (places[1] !== undefined) stops.push({ ...colour, at: places[1] });
+     }
+     if (stops.length < 2) return;
+     // As CSS places stops with no position: the ends at 0 and 1, the rest evenly between, and none

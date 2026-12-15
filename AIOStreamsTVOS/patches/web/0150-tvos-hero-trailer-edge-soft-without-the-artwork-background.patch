@@ -1,0 +1,62 @@
+diff --git a/packages/web/src/features/trailers/preview.tsx b/packages/web/src/features/trailers/preview.tsx
+index 3228479..5853757 100644
+--- a/packages/web/src/features/trailers/preview.tsx
++++ b/packages/web/src/features/trailers/preview.tsx
+@@ -286,6 +286,11 @@ function paintsNothing(background: HTMLElement): boolean {
+ 
+ /** How much of a soft trailer's height and width its bottom and start fade over. */
+ const FADE = 0.5;
++/**
++ * How much the app fades a trailer that would be soft at its bottom and start
++ * without the artwork background: only enough to hide its edge (AIOStreamsTVOS).
++ */
++const EDGE_FADE = 0.15;
+ 
+ /** Layout effects run before the player's own effects, which load it (AIOStreamsTVOS). */
+ const useFrameEffect: typeof React.useEffect = (effect, deps) =>
+@@ -433,6 +438,7 @@ export function TrailerPreview(props: TrailerPreviewProps) {
+     radius: props.radius ?? 0,
+     over: !!props.over,
+     soft,
++    edged: !!props.soft,
+     muted,
+     onShown: (shown: boolean) => props.onShown?.(shown, trailer),
+     onFailed: next,
+@@ -468,6 +474,11 @@ interface PreviewProps {
+   over: boolean;
+   muted: boolean;
+   soft: boolean;
++  /**
++   * Asked to fade at its bottom and start, whatever the background: `soft` is
++   * only so with the artwork background on (AIOStreamsTVOS).
++   */
++  edged?: boolean;
+   onShown?: (shown: boolean) => void;
+   onFailed(): void;
+   onEnded(): void;
+@@ -496,6 +507,7 @@ function PlayedPreview({
+   over,
+   muted,
+   soft,
++  edged = false,
+   full,
+   several,
+   onShown,
+@@ -581,12 +593,15 @@ function PlayedPreview({
+         width: hole.width * zoom,
+         height: hole.height * zoom,
+       },
+-      fade: soft && appWash ? FADE : 0,
++      // Without the artwork background too, a little, as the shades over it don't hide its edge
++      // while they fade in as it starts, nor as the page scrolls ahead of the app's video before
++      // the trailer stops: a hard edge showed there as a sliver (AIOStreamsTVOS).
++      fade: soft && appWash ? FADE : edged ? EDGE_FADE : 0,
+       rtl: pageRtl(),
+       // The app shows the video only once it plays, as nothing of the page covers it before.
+       playing: shown,
+     } as VideoFrame;
+-  }, [full, frame, hole, over, shown, radius, soft, appWash]);
++  }, [full, frame, hole, over, shown, radius, soft, edged, appWash]);
+   const setFrame = useLatest(player.setFrame);
+   // On an Apple TV before the player's load, so the app has the box, and holds the video unseen,
+   // before the video view first shows (AIOStreamsTVOS).

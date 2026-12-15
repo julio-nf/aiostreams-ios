@@ -1,0 +1,29 @@
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index 29f3f41..a834ce7 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -26,6 +26,15 @@ const SETTLED_MS = 400;
+ const SHOWN = 'data-app-backdrop';
+ /** How much of the art's height and width its bottom and start fade over, as the artwork background's masks do. */
+ const FADE = 0.5;
++/**
++ * Without the artwork background, the art's bottom still fades out a little in the app, under the
++ * page's shade, in place of the page's 2px mask there (`[data-ui=hero-art]`, `[data-ui=item-backdrop]`,
++ * where "some GPUs draw the art's last row past the shade"). The page's stand-in edge for that mask
++ * is drawn by WebKit, which can be a frame behind the app's art as it follows the page's scroll, or
++ * as the art fades off a trailer: drawn with a hard edge, its last rows showed below the shade as a
++ * sliver for a moment (AIOStreamsTVOS).
++ */
++const EDGE_FADE: HoleFade = { bottom: 0.05, start: 0 };
+ /**
+  * The hero's corner backdrop fades into the page at its start and bottom
+  * whatever the background (its masks in hero.tsx): in by 45% of its width, and
+@@ -777,7 +786,7 @@ export function useAppBackdrop(
+       options.current.fade ??
+       (html.hasAttribute('data-art-wash')
+         ? { bottom: FADE, start: FADE }
+-        : null);
++        : EDGE_FADE);
+     const measure = () => {
+       const el = art.current;
+       const target = el?.querySelector<HTMLElement>(

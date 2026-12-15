@@ -1,0 +1,86 @@
+diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
+index 516dbc9..a254d38 100644
+--- a/packages/web/src/lib/input/focus.ts
++++ b/packages/web/src/lib/input/focus.ts
+@@ -1099,6 +1099,50 @@ export function backToTop(): boolean {
+  */
+ const cameFrom = new WeakMap<Element, HTMLElement>();
+ 
++/** The last element focused in a page, outside its dialogs (AIOStreamsTVOS). */
++let inPage: HTMLElement | null = null;
++document.addEventListener(
++  'focusin',
++  (e) => {
++    const el = e.target;
++    if (
++      el instanceof HTMLElement &&
++      el.closest('[data-page]') &&
++      !el.closest('[inert], [role=dialog], [role=alertdialog]')
++    )
++      inPage = el;
++  },
++  true
++);
++
++const inShownPage = (el: Element | null | undefined): el is HTMLElement =>
++  el instanceof HTMLElement &&
++  el.isConnected &&
++  !!el.closest('[data-page]') &&
++  !el.closest('[inert]');
++
++/**
++ * On a TV, whether what `el` opened was opened from outside the page, as the navigation's Playlists
++ * and Watch together are, or from a menu that has gone, so what it opened gives focus back into the
++ * page rather than to `el` (AIOStreamsTVOS).
++ */
++export const openedOutsidePage = (el: Element | null): boolean =>
++  document.documentElement.hasAttribute('data-tv') && !inShownPage(el);
++
++/**
++ * Where keys go back into the page as what was opened from outside it closes: where they were in the
++ * page before, however far down it, as the side rail is opened from anywhere, else the page's start
++ * (AIOStreamsTVOS). Asked once the dialog has let go of the page, which takes no pointer before
++ * then, and so no focus by `canFocus`.
++ */
++export function backIntoPage(el: Element | null): HTMLElement | null {
++  const rail = el?.closest<HTMLElement>('[data-nav-exit]');
++  for (const spot of [inPage, rail && cameFrom.get(rail)]) {
++    if (inShownPage(spot) && canFocus(spot)) return spot;
++  }
++  return first(document.body);
++}
++
+ /**
+  * From a page the navigation leads to, its entry there, which Back moves onto
+  * first; `data-nav-back` marks the way it lies from the page.
+diff --git a/packages/web/src/lib/input/restore-focus.ts b/packages/web/src/lib/input/restore-focus.ts
+index b032de4..3074f59 100644
+--- a/packages/web/src/lib/input/restore-focus.ts
++++ b/packages/web/src/lib/input/restore-focus.ts
+@@ -1,4 +1,5 @@
+ import React from 'react';
++import { backIntoPage, openedOutsidePage } from './focus';
+ 
+ /** The last element focused outside a menu, for a dialog that a menu entry opens. */
+ let outsideMenu: Element | null = null;
+@@ -21,8 +22,18 @@ export function useRestoreFocus(open: boolean): (e: Event) => void {
+     opener.current = active?.closest('[role=menu]') ? outsideMenu : active;
+   }, [open]);
+   return React.useCallback((e: Event) => {
+-    if (!(opener.current instanceof HTMLElement)) return;
++    const el = opener.current;
++    if (!(el instanceof HTMLElement)) return;
+     e.preventDefault();
+-    opener.current.focus({ preventScroll: true });
++    if (!openedOutsidePage(el)) return el.focus({ preventScroll: true });
++    // Opened from a TV's navigation: back where the keys were in the page, once the dialog has let
++    // go of it (AIOStreamsTVOS).
++    requestAnimationFrame(() => {
++      const active = document.activeElement;
++      if (active && active !== document.body) return;
++      (backIntoPage(el) ?? (el.isConnected ? el : null))?.focus({
++        preventScroll: true,
++      });
++    });
+   }, []);
+ }

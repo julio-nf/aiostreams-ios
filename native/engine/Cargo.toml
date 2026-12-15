@@ -1,0 +1,20 @@
+[package]
+name = "aiostreams-engine-ios"
+description = "The iOS app's link to AIOStreams' torrent and usenet engine: the engine host behind a few C functions"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+name = "aiostreams_engine"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# Upstream's apps pin the same tag (packages/android/natives/rust/Cargo.toml).
+host = { git = "https://github.com/AIOStreams/engine", tag = "v1.2.11" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"

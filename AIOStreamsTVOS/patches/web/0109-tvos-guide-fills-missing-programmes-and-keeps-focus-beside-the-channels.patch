@@ -1,0 +1,231 @@
+diff --git a/packages/web/src/app/live-tv/_components/guide.tsx b/packages/web/src/app/live-tv/_components/guide.tsx
+index 7d22986..59080af 100644
+--- a/packages/web/src/app/live-tv/_components/guide.tsx
++++ b/packages/web/src/app/live-tv/_components/guide.tsx
+@@ -79,14 +79,79 @@ export function GuidePlaceholder({ className }: { className?: string }) {
+   );
+ }
+ 
+-/** The programme at `at`, or the next one after it. */
++/**
++ * A stretch of a channel's row: a programme, or time the guide data leaves
++ * empty (AIOStreamsTVOS). Gaps run from minus to plus infinity at the ends.
++ */
++interface Slot {
++  start: number;
++  end: number;
++  programme?: BaseItemDto;
++}
++
++/** Time between programmes shorter than this is no gap of its own: it goes with the next one. */
++const MIN_GAP = 5 * MINUTE;
++
++/**
++ * A row's programmes with the time between and around them as gaps, which the
++ * guide draws as blocks named after the channel and the keys stop on
++ * (AIOStreamsTVOS). Without programmes, none: the row is drawn as one block.
++ */
++function slotsOf(programmes: BaseItemDto[] | undefined): Slot[] {
++  if (!programmes?.length) return [];
++  const slots: Slot[] = [];
++  let reached = -Infinity;
++  for (const p of programmes) {
++    const start = startOf(p);
++    const end = endOf(p);
++    if (start - reached >= MIN_GAP) slots.push({ start: reached, end: start });
++    slots.push({ start, end, programme: p });
++    reached = Math.max(reached, end);
++  }
++  slots.push({ start: reached, end: Infinity });
++  return slots;
++}
++
++/** The slot at `at`, or the next one after it. */
++const slotAt = (slots: Slot[], at: number) => slots.find((s) => s.end > at);
++
++/** The programme at `at`, or the next one within a short gap; none in a gap. */
+ export function programmeAt(
+   programmes: BaseItemDto[] | undefined,
+   at: number
+ ): BaseItemDto | undefined {
+-  return programmes?.find((p) => endOf(p) > at);
++  return slotAt(slotsOf(programmes), at)?.programme;
+ }
+ 
++/**
++ * Room for a focused cell's ring past the 2px every cell keeps, as the ring is
++ * drawn outside the cell (styles.css: 2px out, 3px wide on a TV).
++ */
++const RING_PX = 3;
++
++/**
++ * Where a cell at `x`, `w` wide, is drawn. A focused one starts no further left
++ * than the times do (AIOStreamsTVOS): one that began before them, under the
++ * channels, is drawn from there with its ring, which otherwise ran out under
++ * the channel column and along the rows beside it.
++ */
++function cellBox(x: number, w: number, focused: boolean) {
++  if (!focused)
++    return { left: CHANNEL_COLUMN + x + 2, width: Math.max(0, w - 4) };
++  // eslint-disable-next-line lingui/no-unlocalized-strings -- CSS
++  const from = `max(${x}px, calc(var(--guide-scroll, 0px) + ${RING_PX}px))`;
++  return {
++    // eslint-disable-next-line lingui/no-unlocalized-strings -- CSS
++    left: `calc(${CHANNEL_COLUMN + 2}px + ${from})`,
++    // eslint-disable-next-line lingui/no-unlocalized-strings -- CSS
++    width: `max(0px, calc(${x + w - 4}px - ${from}))`,
++  };
++}
++
++/** A focused cell's text starts at its edge, which `cellBox` keeps beside the channels. */
++// eslint-disable-next-line lingui/no-unlocalized-strings -- CSS
++const FOCUSED_TEXT = { paddingInlineStart: '0.5rem' };
++
+ /**
+  * A day of programmes, channels down and time across. The grid keeps focus
+  * itself and moves over its data with the keys, so a press reads no boxes.
+@@ -183,12 +248,12 @@ export function Guide({
+   }, [dayStart]);
+ 
+   const focusChannel = channels[focus.row];
+-  const focused = programmeAt(
+-    focusChannel && schedules.get(focusChannel.Id!),
+-    focus.at
+-  );
+-  const focusStart = focused ? Math.max(startOf(focused), dayStart) : focus.at;
+-  const focusEnd = focused ? Math.min(endOf(focused), dayEnd) : focus.at;
++  // The keys stop on gaps as on programmes (AIOStreamsTVOS); a row without programmes is one block.
++  const focusSlots = slotsOf(focusChannel && schedules.get(focusChannel.Id!));
++  const slot = slotAt(focusSlots, focus.at);
++  const focused = slot?.programme;
++  const focusStart = slot ? Math.max(slot.start, dayStart) : focus.at;
++  const focusEnd = slot ? Math.min(slot.end, dayEnd) : focus.at;
+   const focusSpan = React.useRef({ start: focusStart, end: focusEnd });
+   focusSpan.current = { start: focusStart, end: focusEnd };
+ 
+@@ -225,20 +290,19 @@ export function Guide({
+   const go = (row: number, at = focus.at) =>
+     setFocus({ row: Math.max(0, Math.min(total - 1, row)), at });
+   const step = (sign: number) => {
+-    const programmes = focusChannel && schedules.get(focusChannel.Id!);
+-    if (!programmes?.length || !focused) {
++    if (!slot) {
+       const at = focus.at + sign * HALF_HOUR;
+       if (at < dayStart) return move('left');
+       if (at < dayEnd) go(focus.row, at);
+       return;
+     }
+-    const index = programmes.indexOf(focused);
+-    const next = programmes[index + sign];
+-    if (!next || endOf(next) <= dayStart || startOf(next) >= dayEnd) {
++    // From programme to gap to programme, as the row draws them.
++    const next = focusSlots[focusSlots.indexOf(slot) + sign];
++    if (!next || next.end <= dayStart || next.start >= dayEnd) {
+       if (sign < 0) move('left');
+       return;
+     }
+-    go(focus.row, Math.max(startOf(next), dayStart));
++    go(focus.row, Math.max(next.start, dayStart));
+   };
+   const onKeyDown = (e: React.KeyboardEvent) => {
+     if (e.altKey || e.ctrlKey || e.metaKey) return;
+@@ -440,16 +504,53 @@ const GuideRow = React.memo(function GuideRow({
+   const dayEnd = dayStart + DAY;
+   const logo = channel && posterUrl(client, channel, { maxWidth: 96 });
+   const cells: React.ReactNode[] = [];
+-  for (const p of programmes ?? []) {
+-    const start = Math.max(startOf(p), dayStart);
+-    const end = Math.min(endOf(p), dayEnd);
++  for (const s of slotsOf(programmes)) {
++    const start = Math.max(s.start, dayStart);
++    const end = Math.min(s.end, dayEnd);
+     if (end <= start) continue;
+     const x = xOf(start, dayStart);
+     const w = xOf(end, dayStart) - x;
+     if (x + w < left || x > right) continue;
++    const focused = focusAt === start;
++    const p = s.programme;
++    if (!p) {
++      // Time the guide data leaves empty, named after the channel, as a row without programmes is.
++      cells.push(
++        <div
++          key={`gap-${start}`}
++          role="gridcell"
++          aria-selected={focused}
++          data-ui="guide-cell"
++          data-gap
++          data-row={index}
++          data-at={start}
++          data-active={focused || undefined}
++          data-focus-frame={focused || undefined}
++          className={cn(
++            'absolute inset-y-1 flex items-center overflow-hidden rounded-lg text-sm',
++            focused ? 'bg-white text-black' : 'bg-white/[0.04] text-[--muted]'
++          )}
++          style={
++            {
++              ...cellBox(x, w, focused),
++              '--x': `${x}px`,
++              '--w': `${w}px`,
++            } as React.CSSProperties
++          }
++        >
++          <span
++            data-name="text"
++            className="truncate pe-2"
++            style={focused ? FOCUSED_TEXT : undefined}
++          >
++            {channel?.Name}
++          </span>
++        </div>
++      );
++      continue;
++    }
+     const airing = startOf(p) <= now && now < endOf(p);
+     const gone = endOf(p) <= now && !caughtUp(p);
+-    const focused = focusAt === start;
+     cells.push(
+       <div
+         key={p.Id}
+@@ -474,14 +575,17 @@ const GuideRow = React.memo(function GuideRow({
+         )}
+         style={
+           {
+-            left: CHANNEL_COLUMN + x + 2,
+-            width: Math.max(0, w - 4),
++            ...cellBox(x, w, focused),
+             '--x': `${x}px`,
+             '--w': `${w}px`,
+           } as React.CSSProperties
+         }
+       >
+-        <div data-name="text" className="pe-2">
++        <div
++          data-name="text"
++          className="pe-2"
++          style={focused ? FOCUSED_TEXT : undefined}
++        >
+           <p className="truncate text-sm font-semibold">{p.Name}</p>
+           <p
+             className={cn(
+@@ -554,14 +658,17 @@ const GuideRow = React.memo(function GuideRow({
+           )}
+           style={
+             {
+-              left: CHANNEL_COLUMN + 2,
+-              width: xOf(dayEnd, dayStart) - 4,
++              ...cellBox(0, xOf(dayEnd, dayStart), focusAt !== undefined),
+               '--x': '0px',
+               '--w': `${xOf(dayEnd, dayStart)}px`,
+             } as React.CSSProperties
+           }
+         >
+-          <span data-name="text" className="truncate">
++          <span
++            data-name="text"
++            className="truncate"
++            style={focusAt !== undefined ? FOCUSED_TEXT : undefined}
++          >
+             {channel?.Name}
+           </span>
+         </div>

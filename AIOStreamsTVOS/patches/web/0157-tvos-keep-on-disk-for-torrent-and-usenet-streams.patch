@@ -1,0 +1,344 @@
+diff --git a/packages/web/src/app/settings/streaming.tsx b/packages/web/src/app/settings/streaming.tsx
+index f8bf89f..7239768 100644
+--- a/packages/web/src/app/settings/streaming.tsx
++++ b/packages/web/src/app/settings/streaming.tsx
+@@ -10,6 +10,7 @@ import { Textarea } from '@aiostreams/ui/textarea';
+ import { formatBytes, formatSpeed } from '@aiostreams/ui/core/format';
+ import { currentHost } from '@/lib/hosts';
+ import { appBridge, appleTv } from '@/lib/hosts/shell/bridge';
++import { tvText } from '@/lib/hosts/shell/tvos-text';
+ import { useRestoreFocus } from '@/lib/input';
+ import {
+   settings,
+@@ -17,6 +18,7 @@ import {
+   onPhone,
+   NZB_USER_AGENT,
+   ENGINE_CACHES,
++  APPLE_TV_ENGINE_CACHE_MAX,
+   P2P_UPLOADS,
+   VPN_KINDS,
+   type VpnKind,
+@@ -187,7 +189,9 @@ function WireguardModal({
+           label={t`File`}
+           value={text}
+           // The keyboard hands the whole text back at once, so its lines show before it's saved.
+-          onValueChange={(next) => setText(appleTv() ? wireguardLines(next) : next)}
++          onValueChange={(next) =>
++            setText(appleTv() ? wireguardLines(next) : next)
++          }
+           rows={8}
+           spellCheck={false}
+           className="font-mono text-sm"
+@@ -337,19 +341,28 @@ export function StreamingCard() {
+           onValueChange={setUsenet}
+         />
+       )}
+-      {(torrents || usenets) && !tv && (
++      {(torrents || usenets) && (!tv || appleTv()) && (
+         <Select
+           label={t`Keep on disk`}
+-          help={t`How much of what was played stays saved, so going back or watching again needs no download. The oldest goes first.`}
+-          options={ENGINE_CACHES.map((n) => ({
++          help={
++            // What it's for on an Apple TV, and the space it may take there (AIOStreamsTVOS).
++            appleTv()
++              ? tvText('engineCache.help')
++              : t`How much of what was played stays saved, so going back or watching again needs no download. The oldest goes first.`
++          }
++          options={ENGINE_CACHES.filter(
++            (n) => !appleTv() || n <= APPLE_TV_ENGINE_CACHE_MAX
++          ).map((n) => ({
+             value: String(n),
+             label: n ? formatBytes(n) : t`Nothing`,
+           }))}
+-          value={String(cache)}
++          value={String(
++            appleTv() ? Math.min(cache, APPLE_TV_ENGINE_CACHE_MAX) : cache
++          )}
+           onValueChange={(v) => setCache(Number(v))}
+         />
+       )}
+-      {(torrents || usenets) && !tv && cache > 0 && (
++      {(torrents || usenets) && (!tv || appleTv()) && cache > 0 && (
+         <CacheRow streams={streams} />
+       )}
+       {torrents && (
+diff --git a/packages/web/src/lib/hosts/shell/streams.ts b/packages/web/src/lib/hosts/shell/streams.ts
+index e749703..7218ac3 100644
+--- a/packages/web/src/lib/hosts/shell/streams.ts
++++ b/packages/web/src/lib/hosts/shell/streams.ts
+@@ -1,4 +1,4 @@
+-import { onPhone, settings } from '@/lib/settings';
++import { APPLE_TV_ENGINE_CACHE_MAX, onPhone, settings } from '@/lib/settings';
+ import type {
+   EngineSource,
+   EngineStream,
+@@ -6,7 +6,7 @@ import type {
+   FileChoice,
+   StreamStats,
+ } from '@/lib/streams';
+-import { appBridge, ask } from './bridge';
++import { appBridge, appleTv, ask } from './bridge';
+ 
+ let opened = 0;
+ 
+@@ -145,7 +145,12 @@ export function engineSettings() {
+   const network = settings.engine.network.read();
+   return {
+     upload: upload < 0 ? null : upload,
+-    cache: tv ? 0 : settings.engine.cache.read(),
++    // The Apple TV keeps one, within its free space, which the app also caps it at (AIOStreamsTVOS).
++    cache: appleTv()
++      ? Math.min(settings.engine.cache.read(), APPLE_TV_ENGINE_CACHE_MAX)
++      : tv
++        ? 0
++        : settings.engine.cache.read(),
+     incoming: settings.p2p.incoming.read() && !onPhone(),
+     clientVersion: appBridge()?.version ?? null,
+     torrent: settings.p2p.enabled.read(),
+diff --git a/packages/web/src/lib/hosts/shell/tvos-text.ts b/packages/web/src/lib/hosts/shell/tvos-text.ts
+index edb9b66..5440f6a 100644
+--- a/packages/web/src/lib/hosts/shell/tvos-text.ts
++++ b/packages/web/src/lib/hosts/shell/tvos-text.ts
+@@ -53,6 +53,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 hours",
+     "liveTv.watchLive": "Watch live",
+     "liveTv.playFromStart": "Play from the start",
++    "engineCache.help": "How much of what was played stays saved, so going back, watching again or coming back to the app needs no download. The oldest goes first. It uses a quarter of this Apple TV's free space at most, which tvOS may clear when it runs short.",
+   },
+   "ar": {
+     "row.seeAll": "عرض الكل",
+@@ -99,6 +100,7 @@ const TEXT = {
+     "liveRewind.twoHours": "ساعتان",
+     "liveTv.watchLive": "مشاهدة مباشرة",
+     "liveTv.playFromStart": "تشغيل من البداية",
++    "engineCache.help": "مقدار ما تم تشغيله الذي يبقى محفوظًا، حتى لا يحتاج الرجوع أو المشاهدة مرة أخرى أو العودة إلى التطبيق إلى تنزيل. يُحذف الأقدم أولًا. يستخدم ربع المساحة الفارغة على Apple TV هذا على الأكثر، وقد يمسحه tvOS عندما تنفد المساحة.",
+   },
+   "ca": {
+     "row.seeAll": "Mostra-ho tot",
+@@ -145,6 +147,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 hores",
+     "liveTv.watchLive": "Mira en directe",
+     "liveTv.playFromStart": "Reprodueix des del principi",
++    "engineCache.help": "Quant del que s'ha reproduït queda desat, perquè tornar enrere, tornar-ho a veure o tornar a l'app no calgui baixar res. El més antic s'esborra primer. Fa servir com a màxim una quarta part de l'espai lliure d'aquest Apple TV, que tvOS pot buidar quan se'n queda curt.",
+   },
+   "de": {
+     "row.seeAll": "Alle anzeigen",
+@@ -191,6 +194,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 Stunden",
+     "liveTv.watchLive": "Live ansehen",
+     "liveTv.playFromStart": "Von Anfang an abspielen",
++    "engineCache.help": "Wie viel des Abgespielten gespeichert bleibt, damit Zurückspringen, erneutes Ansehen oder die Rückkehr zur App keinen Download braucht. Das Älteste wird zuerst entfernt. Belegt höchstens ein Viertel des freien Speichers dieses Apple TV, den tvOS bei Platzmangel leeren kann.",
+   },
+   "el": {
+     "row.seeAll": "Προβολή όλων",
+@@ -237,6 +241,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 ώρες",
+     "liveTv.watchLive": "Ζωντανή παρακολούθηση",
+     "liveTv.playFromStart": "Αναπαραγωγή από την αρχή",
++    "engineCache.help": "Πόσο από ό,τι αναπαράχθηκε μένει αποθηκευμένο, ώστε η επιστροφή πίσω, η νέα προβολή ή η επιστροφή στην εφαρμογή να μη χρειάζονται λήψη. Τα παλαιότερα διαγράφονται πρώτα. Χρησιμοποιεί το πολύ το ένα τέταρτο του ελεύθερου χώρου αυτού του Apple TV, τον οποίο το tvOS μπορεί να αδειάσει όταν ο χώρος δεν επαρκεί.",
+   },
+   "es": {
+     "row.seeAll": "Ver todo",
+@@ -283,6 +288,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 horas",
+     "liveTv.watchLive": "Ver en directo",
+     "liveTv.playFromStart": "Reproducir desde el principio",
++    "engineCache.help": "Cuánto de lo reproducido se guarda, para que retroceder, volver a verlo o volver a la app no requiera descargar nada. Lo más antiguo se borra primero. Usa como máximo una cuarta parte del espacio libre de este Apple TV, que tvOS puede vaciar cuando le falta espacio.",
+   },
+   "fi": {
+     "row.seeAll": "Näytä kaikki",
+@@ -329,6 +335,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 tuntia",
+     "liveTv.watchLive": "Katso suorana",
+     "liveTv.playFromStart": "Toista alusta",
++    "engineCache.help": "Kuinka paljon toistetusta säilytetään, jotta taaksepäin siirtyminen, uudelleen katsominen tai sovellukseen palaaminen ei vaadi latausta. Vanhin poistetaan ensin. Käyttää enintään neljänneksen tämän Apple TV:n vapaasta tilasta, jonka tvOS voi tyhjentää tilan käydessä vähiin.",
+   },
+   "fr": {
+     "row.seeAll": "Tout voir",
+@@ -375,6 +382,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 heures",
+     "liveTv.watchLive": "Regarder en direct",
+     "liveTv.playFromStart": "Lire depuis le début",
++    "engineCache.help": "Quelle part de ce qui a été lu reste enregistrée, pour que revenir en arrière, revoir ou revenir dans l'app ne demande aucun téléchargement. Le plus ancien part en premier. Utilise au plus un quart de l'espace libre de cette Apple TV, que tvOS peut vider en cas de manque d'espace.",
+   },
+   "he": {
+     "row.seeAll": "הצג הכול",
+@@ -421,6 +429,7 @@ const TEXT = {
+     "liveRewind.twoHours": "שעתיים",
+     "liveTv.watchLive": "צפייה בשידור חי",
+     "liveTv.playFromStart": "הפעלה מההתחלה",
++    "engineCache.help": "כמה ממה שהופעל נשאר שמור, כך שחזרה אחורה, צפייה חוזרת או חזרה לאפליקציה לא ידרשו הורדה. הישן ביותר נמחק ראשון. משתמש לכל היותר ברבע מהשטח הפנוי ב-Apple TV הזה, ש-tvOS עשוי לפנות כשחסר מקום.",
+   },
+   "id": {
+     "row.seeAll": "Lihat semua",
+@@ -467,6 +476,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 jam",
+     "liveTv.watchLive": "Tonton langsung",
+     "liveTv.playFromStart": "Putar dari awal",
++    "engineCache.help": "Seberapa banyak yang sudah diputar tetap tersimpan, agar mundur, menonton lagi, atau kembali ke aplikasi tidak perlu mengunduh. Yang terlama dihapus lebih dulu. Memakai paling banyak seperempat ruang kosong Apple TV ini, yang dapat dikosongkan tvOS saat ruang menipis.",
+   },
+   "it": {
+     "row.seeAll": "Mostra tutto",
+@@ -513,6 +523,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 ore",
+     "liveTv.watchLive": "Guarda in diretta",
+     "liveTv.playFromStart": "Riproduci dall'inizio",
++    "engineCache.help": "Quanto di ciò che è stato riprodotto resta salvato, così tornare indietro, rivedere o tornare all'app non richiede download. Il più vecchio viene eliminato per primo. Usa al massimo un quarto dello spazio libero di questa Apple TV, che tvOS può svuotare quando lo spazio scarseggia.",
+   },
+   "ms": {
+     "row.seeAll": "Lihat semua",
+@@ -559,6 +570,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 jam",
+     "liveTv.watchLive": "Tonton secara langsung",
+     "liveTv.playFromStart": "Main dari permulaan",
++    "engineCache.help": "Berapa banyak yang telah dimainkan kekal disimpan, supaya mengundur, menonton semula atau kembali ke aplikasi tidak memerlukan muat turun. Yang tertua dibuang dahulu. Menggunakan paling banyak satu perempat ruang kosong Apple TV ini, yang mungkin dikosongkan oleh tvOS apabila ruang tidak mencukupi.",
+   },
+   "nb": {
+     "row.seeAll": "Se alle",
+@@ -605,6 +617,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 timer",
+     "liveTv.watchLive": "Se direkte",
+     "liveTv.playFromStart": "Spill av fra starten",
++    "engineCache.help": "Hvor mye av det som er spilt av som blir lagret, så det å gå tilbake, se på nytt eller komme tilbake til appen ikke krever nedlasting. Det eldste slettes først. Bruker høyst en fjerdedel av den ledige plassen på denne Apple TV-en, som tvOS kan tømme når plassen blir knapp.",
+   },
+   "nl": {
+     "row.seeAll": "Alles bekijken",
+@@ -651,6 +664,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 uur",
+     "liveTv.watchLive": "Live kijken",
+     "liveTv.playFromStart": "Afspelen vanaf het begin",
++    "engineCache.help": "Hoeveel van wat is afgespeeld bewaard blijft, zodat teruggaan, opnieuw kijken of terugkeren naar de app geen download nodig heeft. Het oudste gaat eerst weg. Gebruikt hoogstens een kwart van de vrije ruimte op deze Apple TV, die tvOS kan leegmaken als de ruimte opraakt.",
+   },
+   "pl": {
+     "row.seeAll": "Zobacz wszystko",
+@@ -697,6 +711,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 godziny",
+     "liveTv.watchLive": "Oglądaj na żywo",
+     "liveTv.playFromStart": "Odtwórz od początku",
++    "engineCache.help": "Ile z odtworzonych materiałów pozostaje zapisane, aby cofanie, ponowne oglądanie lub powrót do aplikacji nie wymagały pobierania. Najstarsze są usuwane jako pierwsze. Zajmuje najwyżej jedną czwartą wolnego miejsca na tym Apple TV, które tvOS może wyczyścić, gdy zabraknie miejsca.",
+   },
+   "pt": {
+     "row.seeAll": "Ver tudo",
+@@ -743,6 +758,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 horas",
+     "liveTv.watchLive": "Ver em direto",
+     "liveTv.playFromStart": "Reproduzir desde o início",
++    "engineCache.help": "Quanto do que foi reproduzido fica guardado, para que recuar, voltar a ver ou regressar à app não precise de transferência. O mais antigo sai primeiro. Usa no máximo um quarto do espaço livre desta Apple TV, que o tvOS pode limpar quando fica sem espaço.",
+   },
+   "pt-BR": {
+     "row.seeAll": "Ver tudo",
+@@ -789,6 +805,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 horas",
+     "liveTv.watchLive": "Assistir ao vivo",
+     "liveTv.playFromStart": "Reproduzir desde o início",
++    "engineCache.help": "Quanto do que foi reproduzido fica salvo, para que voltar, assistir de novo ou retornar ao app não precise de download. O mais antigo sai primeiro. Usa no máximo um quarto do espaço livre desta Apple TV, que o tvOS pode limpar quando faltar espaço.",
+   },
+   "ro": {
+     "row.seeAll": "Vezi tot",
+@@ -835,6 +852,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 ore",
+     "liveTv.watchLive": "Urmărește în direct",
+     "liveTv.playFromStart": "Redă de la început",
++    "engineCache.help": "Cât din ce s-a redat rămâne salvat, ca revenirea înapoi, revizionarea sau întoarcerea în aplicație să nu necesite descărcare. Cel mai vechi pleacă primul. Folosește cel mult un sfert din spațiul liber al acestui Apple TV, pe care tvOS îl poate goli când rămâne fără spațiu.",
+   },
+   "ru": {
+     "row.seeAll": "Показать все",
+@@ -881,6 +899,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 часа",
+     "liveTv.watchLive": "Смотреть в эфире",
+     "liveTv.playFromStart": "Воспроизвести с начала",
++    "engineCache.help": "Сколько из просмотренного сохраняется, чтобы перемотка назад, повторный просмотр или возврат в приложение не требовали загрузки. Самое старое удаляется первым. Занимает не больше четверти свободного места на этом Apple TV, и tvOS может очистить его при нехватке места.",
+   },
+   "sl": {
+     "row.seeAll": "Prikaži vse",
+@@ -927,6 +946,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 uri",
+     "liveTv.watchLive": "Glej v živo",
+     "liveTv.playFromStart": "Predvajaj od začetka",
++    "engineCache.help": "Koliko predvajanega ostane shranjenega, da previjanje nazaj, ponovni ogled ali vrnitev v aplikacijo ne zahtevajo prenosa. Najstarejše gre prvo. Porabi največ četrtino prostega prostora na tem Apple TV, ki ga lahko tvOS izprazni, ko zmanjka prostora.",
+   },
+   "sv": {
+     "row.seeAll": "Visa alla",
+@@ -973,6 +993,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 timmar",
+     "liveTv.watchLive": "Titta live",
+     "liveTv.playFromStart": "Spela upp från början",
++    "engineCache.help": "Hur mycket av det som spelats upp som sparas, så att gå tillbaka, titta igen eller återvända till appen inte kräver nedladdning. Det äldsta tas bort först. Använder högst en fjärdedel av det lediga utrymmet på den här Apple TV:n, som tvOS kan tömma när utrymmet tar slut.",
+   },
+   "tr": {
+     "row.seeAll": "Tümünü gör",
+@@ -1019,6 +1040,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 saat",
+     "liveTv.watchLive": "Canlı izle",
+     "liveTv.playFromStart": "Baştan oynat",
++    "engineCache.help": "Oynatılanın ne kadarının kayıtlı kalacağı; böylece geri dönmek, yeniden izlemek veya uygulamaya dönmek indirme gerektirmez. En eskisi önce silinir. Bu Apple TV'deki boş alanın en fazla dörtte birini kullanır; tvOS yer azaldığında bunu temizleyebilir.",
+   },
+   "zh-Hans": {
+     "row.seeAll": "查看全部",
+@@ -1065,6 +1087,7 @@ const TEXT = {
+     "liveRewind.twoHours": "2 小时",
+     "liveTv.watchLive": "观看直播",
+     "liveTv.playFromStart": "从头播放",
++    "engineCache.help": "已播放内容保留的量，这样后退、重看或回到 App 时都无需重新下载。最早的内容先删除。最多占用此 Apple TV 可用空间的四分之一，空间不足时 tvOS 可能会将其清除。",
+   },
+ } as const;
+ /* eslint-enable lingui/no-unlocalized-strings */
+diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
+index 4da3095..97e9950 100644
+--- a/packages/web/src/lib/settings/index.ts
++++ b/packages/web/src/lib/settings/index.ts
+@@ -313,6 +313,8 @@ export const ENGINE_CACHES = [
+   0, 1_000_000_000, 2_000_000_000, 5_000_000_000, 10_000_000_000,
+   20_000_000_000, 50_000_000_000,
+ ] as const;
++/** The most the Apple TV offers, and keeps of a larger size set for every device (AIOStreamsTVOS). */
++export const APPLE_TV_ENGINE_CACHE_MAX = 10_000_000_000;
+ /** A common download program's, which indexers that check the agent know. */
+ export const NZB_USER_AGENT = HEADER_PRESETS.sabnzbd['User-Agent'];
+ export const VPN_KINDS = ['off', 'wireguard', 'network'] as const;
+@@ -816,7 +818,9 @@ export const settings = {
+     /** Bytes of what was played kept on disk, torrent and usenet versions together. */
+     cache: device<number>(
+       'aiostreams-web-engine-cache',
+-      () => (onPhone() ? 2_000_000_000 : 5_000_000_000),
++      // The Apple TV keeps less by default: from 32 GB, apps and all, and tvOS empties it when short.
++      () =>
++        appleTv() ? 2_000_000_000 : onPhone() ? 2_000_000_000 : 5_000_000_000,
+       ENGINE_CACHES
+     ),
+     vpn: local(device<VpnKind>('aiostreams-web-vpn', 'off', VPN_KINDS)),
+@@ -867,17 +871,29 @@ export const settings = {
+     gpuSubtitles: device<boolean>('aiostreams-web-video-gpu-subtitles', true),
+     upscaling: device<boolean>('aiostreams-web-video-upscaling', false),
+     /** The Apple TV app's upscaling of everything that isn't anime (AIOStreamsTVOS). */
+-    upscalingOther: device<boolean>('aiostreams-web-video-upscaling-other', false),
++    upscalingOther: device<boolean>(
++      'aiostreams-web-video-upscaling-other',
++      false
++    ),
+     /** The Apple TV app upscales SDR 1080p video to a 4K display with Lanczos-3 (AIOStreamsTVOS). */
+-    upscalingFullHD: device<boolean>('aiostreams-web-video-upscaling-full-hd', false),
++    upscalingFullHD: device<boolean>(
++      'aiostreams-web-video-upscaling-full-hd',
++      false
++    ),
+     /** The Apple TV app upscales live channels, with both of its stages (AIOStreamsTVOS). */
+-    upscalingLive: device<boolean>('aiostreams-web-video-upscaling-live', false),
++    upscalingLive: device<boolean>(
++      'aiostreams-web-video-upscaling-live',
++      false
++    ),
+     superResolution: device<boolean>(
+       'aiostreams-web-video-super-resolution',
+       false
+     ),
+     /** The Apple TV app folds a Dolby Vision profile 7 FEL video's enhancement layer into its curves (AIOStreamsTVOS). */
+-    dolbyVisionFel: device<boolean>('aiostreams-web-video-dolby-vision-fel', false),
++    dolbyVisionFel: device<boolean>(
++      'aiostreams-web-video-dolby-vision-fel',
++      false
++    ),
+     /** The peak the Apple TV app tone maps brighter HDR10 videos to, in nits, or off (AIOStreamsTVOS). */
+     hdrToneMap: device<HdrToneMap>(
+       'aiostreams-web-video-hdr-tone-map',

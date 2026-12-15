@@ -1,0 +1,78 @@
+diff --git a/packages/web/src/components/shell/input-setup.tsx b/packages/web/src/components/shell/input-setup.tsx
+index 259d1a6..ef38d1e 100644
+--- a/packages/web/src/components/shell/input-setup.tsx
++++ b/packages/web/src/components/shell/input-setup.tsx
+@@ -18,6 +18,7 @@ import {
+   moveTo,
+   navigationBack,
+   onAction,
++  openedByLink,
+   openMenu,
+   returnFocus,
+   scrollStep,
+@@ -40,7 +41,8 @@ interface History {
+ function back(history: History): boolean {
+   // From past a page's first screen, its top before the navigation (AIOStreamsTVOS).
+   if (appleTv() && backToTop()) return true;
+-  if (toNavigation()) return true;
++  // A page a link opened goes back to the page it was opened from, not into the navigation first.
++  if (!(appleTv() && openedByLink()) && toNavigation()) return true;
+   const el = document.activeElement;
+   if (isTextField(el)) {
+     el.blur();
+diff --git a/packages/web/src/lib/input/index.ts b/packages/web/src/lib/input/index.ts
+index b9938f0..3b7ea1c 100644
+--- a/packages/web/src/lib/input/index.ts
++++ b/packages/web/src/lib/input/index.ts
+@@ -43,7 +43,7 @@ export {
+   type Direction,
+ } from './focus';
+ export { startGamepads } from './gamepad';
+-export { returnFocus } from './return';
++export { openedByLink, returnFocus } from './return';
+ export { useRestoreFocus } from './restore-focus';
+ export { focusDialog, useDialogStart } from './dialog-start';
+ export { startSubmitButtons } from './submit-buttons';
+diff --git a/packages/web/src/lib/input/return.ts b/packages/web/src/lib/input/return.ts
+index 7589818..9332aab 100644
+--- a/packages/web/src/lib/input/return.ts
++++ b/packages/web/src/lib/input/return.ts
+@@ -82,6 +82,16 @@ function find(spot: Spot): HTMLElement | null {
+   );
+ }
+ 
++/** Whether each history entry was opened from a link in a page, rather than from a navigation. */
++const linked = new Map<string, boolean>();
++let shownByLink = false;
++
++/**
++ * Whether the page shown was opened from a link in another page, such as a row's See all: Back
++ * from it goes to that page, with no stop in the navigation first (AIOStreamsTVOS).
++ */
++export const openedByLink = () => shownByLink;
++
+ /**
+  * Going back to a page puts the keyboard or remote back where it left it; a
+  * page they open starts on its `data-nav-start`, where it has one.
+@@ -152,7 +162,10 @@ export function returnFocus(router: AnyRouter): () => void {
+     });
+   });
+   watcher.observe(document.body, { childList: true, subtree: true });
++  // Whether the move being made leaves from a link, which a redirect's own move keeps.
++  let byLink = false;
+   const leave = router.subscribe('onBeforeNavigate', ({ fromLocation }) => {
++    byLink = !!onPage?.isConnected && !onPage.closest('[data-nav-back]');
+     if (!fromLocation) return;
+     if (!usingKeys()) spots.delete(keyOf(fromLocation));
+     // A redirect as the next page opens leaves again, after the page is gone.
+@@ -162,6 +175,10 @@ export function returnFocus(router: AnyRouter): () => void {
+   const arrive = router.subscribe(
+     'onRendered',
+     ({ fromLocation, toLocation }) => {
++      // An entry is opened once; Back to it later finds what it was opened from.
++      const entry = keyOf(toLocation);
++      if (!linked.has(entry)) linked.set(entry, byLink);
++      shownByLink = linked.get(entry) ?? false;
+       cancelAnimationFrame(frame);
+       const spot = spots.get(keyOf(toLocation));
+       if (!spot && !usingKeys()) return;

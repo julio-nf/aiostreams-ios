@@ -1,0 +1,16 @@
+diff --git a/packages/web/src/lib/hosts/shell/exo-stats.ts b/packages/web/src/lib/hosts/shell/exo-stats.ts
+index 8731ecf..1ec460c 100644
+--- a/packages/web/src/lib/hosts/shell/exo-stats.ts
++++ b/packages/web/src/lib/hosts/shell/exo-stats.ts
+@@ -73,7 +73,10 @@ function exoStatsRows(
+   const codec = (mime?: string) => (mime && (CODECS[mime] ?? mime)) || '?';
+   const rate = (bits?: number) =>
+     bits && bits > 0 ? ` · ${(bits / 1e6).toFixed(1)} Mbps` : '';
+-  const rows: StatsRow[] = [{ label: 'Engine', value: 'ExoPlayer' }];
++  // The Apple TV app sends these numbers too, from its own engine, and names it.
++  const rows: StatsRow[] = [
++    { label: 'Engine', value: str('engine') ?? 'ExoPlayer' },
++  ];
+   if (str('videoMime')) {
+     const fps = num('frameRate');
+     // A Dolby Vision track played as its base layer comes out as plain HEVC.

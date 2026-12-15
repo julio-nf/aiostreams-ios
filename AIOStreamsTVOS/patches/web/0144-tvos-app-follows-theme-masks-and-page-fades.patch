@@ -1,0 +1,671 @@
+diff --git a/packages/web/src/components/shell/art-wash.tsx b/packages/web/src/components/shell/art-wash.tsx
+index f7d9ace91..2c3ead697 100644
+--- a/packages/web/src/components/shell/art-wash.tsx
++++ b/packages/web/src/components/shell/art-wash.tsx
+@@ -3,7 +3,7 @@ import { cn } from '@aiostreams/ui/core/styling';
+ import { currentWash, subscribeWash, takeCut } from '@/lib/artwork/background';
+ import { WASH_H, WASH_W } from '@/lib/artwork/wash';
+ import { appBridge, appleTv } from '@/lib/hosts/shell/bridge';
+-import { watchStyles } from '@/lib/hosts/shell/app-backdrop';
++import { followFades, watchStyles } from '@/lib/hosts/shell/app-backdrop';
+ 
+ const FADE_MS = 600;
+ 
+@@ -135,9 +135,12 @@ function useAppWashLook(
+     checkNow.current = check;
+     check();
+     const stopWatching = watchStyles(check);
++    // A theme fading the page's background, which this is in, followed frame by frame (`followFades`).
++    const stopFollowing = followFades(check);
+     return () => {
+       checkNow.current = null;
+       stopWatching();
++      stopFollowing();
+       shell.send({
+         type: 'tvos-wash-look',
+         opacity: 1,
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index 51686bbb1..7af04967b 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -128,10 +128,28 @@ interface Look {
+   transform: number[] | null;
+   origin: { x: number; y: number };
+   filters: Filter[];
++  /** A theme's own masks on the art's boxes, and the boxes whose upstream mask it took off (`masksOf`). */
++  masks: ThemeMask[];
++  bare: BoxRole[];
++}
++
++/** Which of the art's boxes: its own (`art`), or the frame the picture lies in (`target`). */
++type BoxRole = 'art' | 'target' | 'between';
++
++/** A theme's `linear-gradient()` mask on one of the art's boxes, by where the box lies from the frame. */
++interface ThemeMask {
++  x: number;
++  y: number;
++  width: number;
++  height: number;
++  angle: number;
++  stops: { a: number; at: number }[];
++  /** A `clip-path: inset()`'s rounding; none for a mask. */
++  radius?: number;
+ }
+ 
+ /** As upstream draws the picture: `object-cover object-top`, untransformed and unfiltered. */
+-const PLAIN_PLACING: Omit<Look, 'opacity' | 'corners'> = {
++const PLAIN_PLACING: Omit<Look, 'opacity' | 'corners' | 'masks' | 'bare'> = {
+   fit: 'cover',
+   position: { x: { pct: 50, px: 0 }, y: { pct: 0, px: 0 } },
+   transform: null,
+@@ -143,6 +161,8 @@ const PLAIN_LOOK: Look = {
+   opacity: 1,
+   corners: { tl: 0, tr: 0, br: 0, bl: 0 },
+   ...PLAIN_PLACING,
++  masks: [],
++  bare: [],
+ };
+ 
+ /** `50%`, `12px` or `calc(50% - 12px)`, as WebKit computes a position. */
+@@ -207,7 +227,9 @@ function filtersOf(text: string): { filters: Filter[]; opacity: number } {
+  * animations on it are stopped (`lookOf`): a slow zoom or a pulse isn't followed, as it's read only now
+  * and then and would jump.
+  */
+-function placingOf(picture: HTMLElement | null): Omit<Look, 'opacity' | 'corners'> & { opacity: number } {
++function placingOf(
++  picture: HTMLElement | null
++): Omit<Look, 'opacity' | 'corners' | 'masks' | 'bare'> & { opacity: number } {
+   if (!picture) return { ...PLAIN_PLACING, opacity: 1 };
+   const style = getComputedStyle(picture);
+   const { filters, opacity } = filtersOf(style.filter);
+@@ -290,6 +312,261 @@ const endless = (animation: Animation) =>
+ /** On the picture's stand-in for the moment it's read, which stops a theme's animations on it (BridgeScript). */
+ const READING = 'data-tvos-reading';
+ 
++/**
++ * On an art box whose own upstream mask a theme took off or replaced, which BridgeScript's edges, drawn
++ * in that mask's place, then leave alone (AIOStreamsTVOS).
++ */
++const BARE = 'data-tvos-bare';
++
++/** Masks as WebKit computes them, by the CSS they were written as, off a hidden probe. */
++const computedMasks = new Map<string, string>();
++let maskProbe: HTMLElement | null = null;
++
++const maskOfStyle = (style: CSSStyleDeclaration) =>
++  style.getPropertyValue('mask-image') ||
++  style.getPropertyValue('-webkit-mask-image') ||
++  'none';
++
++function computedMask(css: string): string {
++  const known = computedMasks.get(css);
++  if (known !== undefined) return known;
++  if (!maskProbe) {
++    maskProbe = document.createElement('div');
++    maskProbe.style.display = 'none';
++    document.body.append(maskProbe);
++  }
++  maskProbe.style.setProperty('mask-image', css);
++  maskProbe.style.setProperty('-webkit-mask-image', css);
++  const value = maskOfStyle(getComputedStyle(maskProbe));
++  computedMasks.set(css, value);
++  return value;
++}
++
++/**
++ * The masks upstream gives a box: its classes' (`[mask-image:…]`, any variant), and with "Background
++ * from artwork" on, the art's fade into the wash (styles.css's `--fade-down` and `--fade-side`).
++ */
++function upstreamMasks(el: HTMLElement): Set<string> {
++  const own = new Set<string>();
++  // Only under a condition (`landscape:`, `lg:`, `rtl:`) each: then none at all is upstream's too,
++  // where none of them holds.
++  let conditional = true;
++  for (const token of Array.from(el.classList)) {
++    const m = /^(.*?)\[mask-image:(.+)\]$/.exec(token);
++    if (!m) continue;
++    own.add(computedMask(m[2].replace(/_/g, ' ')));
++    if (!m[1]) conditional = false;
++  }
++  if (own.size > 0 && conditional) own.add('none');
++  if (
++    el.matches(
++      "html[data-art-wash] :is([data-ui='item-backdrop'],[data-ui='hero-art'])"
++    )
++  ) {
++    const down = 'linear-gradient(to top, transparent, #000 50%)';
++    own.add(computedMask(down));
++    for (const side of ['to right', 'to left'])
++      own.add(computedMask(`${down}, linear-gradient(${side}, transparent, #000 50%)`));
++  }
++  own.delete('');
++  return own;
++}
++
++/** Colours through a pixel of a canvas, for a mask's stops. */
++let maskPixel: CanvasRenderingContext2D | null = null;
++const maskRgba = (css: string) => {
++  if (!maskPixel) {
++    const canvas = document.createElement('canvas');
++    canvas.width = 1;
++    canvas.height = 1;
++    maskPixel = canvas.getContext('2d', { willReadFrequently: true });
++  }
++  if (!maskPixel) return null;
++  maskPixel.clearRect(0, 0, 1, 1);
++  maskPixel.fillStyle = 'transparent';
++  maskPixel.fillStyle = css.trim();
++  maskPixel.fillRect(0, 0, 1, 1);
++  const [r, g, b, a] = maskPixel.getImageData(0, 0, 1, 1).data;
++  return { r, g, b, a: a / 255 };
++};
++
++/**
++ * A theme's own masks on the art's frame and the boxes up to the art's own, for the app to draw over
++ * its art (AIOStreamsTVOS): each read with `data-tvos-reading` on it, past BridgeScript's rules that
++ * take masks off for the memory. One that's upstream's own is left to the app's fades, which stand in
++ * for it; one a theme took off or replaced marks its box (`bare`, and `data-tvos-bare` for BridgeScript's
++ * edges), so the app's fade for it goes too; and one a theme set, a single `linear-gradient()`, is sent
++ * by where its box lies from the frame. Any other mask (pictures, several layers) isn't followed.
++ */
++function masksOf(
++  target: HTMLElement,
++  art: HTMLElement
++): { masks: ThemeMask[]; bare: BoxRole[] } {
++  const boxes: { el: HTMLElement; role: BoxRole }[] = [];
++  for (
++    let el: HTMLElement | null = target;
++    el;
++    el = el === art ? null : el.parentElement
++  )
++    boxes.push({ el, role: el === art ? 'art' : el === target ? 'target' : 'between' });
++  const masks: ThemeMask[] = [];
++  const bare: BoxRole[] = [];
++  for (const { el } of boxes) el.setAttribute(READING, '');
++  try {
++    const frame = target.getBoundingClientRect();
++    for (const { el, role } of boxes) {
++      const style = getComputedStyle(el);
++      // A theme's `clip-path: inset(… round …)`, as a solid mask on that much of the box, its corners
++      // rounded by the largest radius (Core Animation rounds one). Other shapes aren't followed.
++      const inset = /^inset\((.*)\)$/.exec((style.clipPath || '').trim());
++      if (inset) {
++        const box = el.getBoundingClientRect();
++        const [sides = '', round = ''] = inset[1].split(/\s+round\s+/);
++        const [t = '0', r = t, b = t, l = r] = sides.trim().split(/\s+/);
++        const along = (text: string, whole: number) => {
++          const length = lengthOf(text) ?? { px: 0, pct: 0 };
++          return length.px + (length.pct / 100) * whole;
++        };
++        const top = along(t, box.height);
++        const right = along(r, box.width);
++        const bottom = along(b, box.height);
++        const left = along(l, box.width);
++        const radii = round
++          ? (round.split('/')[0] ?? '')
++              .trim()
++              .split(/\s+/)
++              .map((s) => along(s, Math.min(box.width, box.height)))
++          : [];
++        masks.push({
++          x: box.left - frame.left + left,
++          y: box.top - frame.top + top,
++          width: Math.max(box.width - left - right, 0),
++          height: Math.max(box.height - top - bottom, 0),
++          angle: 180,
++          stops: [
++            { a: 1, at: 0 },
++            { a: 1, at: 1 },
++          ],
++          radius: radii.length ? Math.max(...radii) : 0,
++        });
++      }
++      const value = maskOfStyle(style);
++      const own = upstreamMasks(el);
++      const upstream =
++        own.has(value) ||
++        (value === 'none' && ![...own].some((mask) => mask !== 'none'));
++      el.toggleAttribute(BARE, !upstream);
++      if (upstream) continue;
++      bare.push(role);
++      if (value === 'none' || splitTop(value).length !== 1) continue;
++      const rect = el.getBoundingClientRect();
++      // Its `mask-size` and `mask-position`, as a background's are: a gradient's own size is its box's.
++      const prop = (name: string) =>
++        (style.getPropertyValue(name) || style.getPropertyValue(`-webkit-${name}`) || '').trim();
++      const sizing = splitTop(prop('mask-size'))[0] ?? 'auto';
++      const [sw = 'auto', sh = 'auto'] = sizing.split(/\s+(?![^(]*\))/);
++      const along = (text: string, whole: number) => {
++        const length = lengthOf(text);
++        return length ? length.px + (length.pct / 100) * whole : whole;
++      };
++      const fills = sizing === 'cover' || sizing === 'contain';
++      const width = fills ? rect.width : along(sw, rect.width);
++      const height = fills ? rect.height : along(sh, rect.height);
++      const [px, py] = pair(splitTop(prop('mask-position'))[0] ?? '0% 0%');
++      const offset = (text: string, room: number) => {
++        const length = lengthOf(text) ?? { px: 0, pct: 0 };
++        return length.px + (length.pct / 100) * room;
++      };
++      const x = offset(px, rect.width - width);
++      const y = offset(py, rect.height - height);
++      // Repeated, a gradient smaller than its box is tiled, which the app doesn't draw: not followed.
++      const repeat = (splitTop(prop('mask-repeat'))[0] ?? 'repeat').trim();
++      const [rx, ry] =
++        repeat === 'repeat-x'
++          ? ['repeat', 'no-repeat']
++          : repeat === 'repeat-y'
++            ? ['no-repeat', 'repeat']
++            : pair(repeat);
++      if (
++        (rx !== 'no-repeat' && width < rect.width - 0.5) ||
++        (ry !== 'no-repeat' && height < rect.height - 0.5)
++      )
++        continue;
++      const [layer] = layersOf(
++        {
++          backgroundImage: value,
++          backgroundSize: 'auto',
++          backgroundPosition: '0% 0%',
++          backgroundRepeat: 'no-repeat',
++          backgroundAttachment: 'scroll',
++        } as CSSStyleDeclaration,
++        maskRgba,
++        { width, height }
++      );
++      if (layer?.kind !== 'linear') continue;
++      masks.push({
++        x: rect.left - frame.left + x,
++        y: rect.top - frame.top + y,
++        width,
++        height,
++        angle: layer.angle,
++        stops: layer.stops.map(({ a, at }) => ({ a, at })),
++      });
++    }
++  } finally {
++    for (const { el } of boxes) el.removeAttribute(READING);
++  }
++  return { masks, bare };
++}
++
++type Pin = 'fixed' | 'sticky' | null;
++
++/** Whether `el` or a box it's in is pinned to the screen: `fixed` before `sticky`, as it wins. */
++function pinOf(el: HTMLElement | null): Pin {
++  let pin: Pin = null;
++  for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
++    const position = getComputedStyle(at).position;
++    if (position === 'fixed') return 'fixed';
++    if (position === 'sticky') pin = 'sticky';
++  }
++  return pin;
++}
++
++/**
++ * Calls `check` each frame while a finite animation or transition runs on the page's background box or
++ * in it (AIOStreamsTVOS): a theme fading the page out as a title's trailer plays, which the app's wash,
++ * the theme's background it draws and the page's colour follow frame by frame rather than at the next
++ * read. Endless ones aren't followed. Returns what stops it.
++ */
++export function followFades(check: () => void): () => void {
++  let frame = 0;
++  const page = () =>
++    document.querySelector<HTMLElement>("[data-ui='page-background']");
++  const running = () =>
++    !!page()
++      ?.getAnimations({ subtree: true })
++      .some(settling);
++  const tick = () => {
++    frame = 0;
++    check();
++    if (running()) frame = requestAnimationFrame(tick);
++  };
++  const started = (e: Event) => {
++    const box = page();
++    if (frame || !box || !(e.target instanceof Node) || !box.contains(e.target))
++      return;
++    frame = requestAnimationFrame(tick);
++  };
++  document.addEventListener('animationstart', started, true);
++  document.addEventListener('transitionrun', started, true);
++  return () => {
++    cancelAnimationFrame(frame);
++    frame = 0;
++    document.removeEventListener('animationstart', started, true);
++    document.removeEventListener('transitionrun', started, true);
++  };
++}
++
+ /**
+  * How custom CSS shows the art, for the app's to follow, as the page draws no copy of its own
+  * (AIOStreamsTVOS): the picture's stand-in (`ArtStandIn`), its frame and each box up to the art's own
+@@ -299,15 +576,26 @@ const READING = 'data-tvos-reading';
+  * itself: it's read once they've settled. Without custom CSS the art shows whole with square corners,
+  * covering its box from the top, as before.
+  */
+-function lookOf(target: HTMLElement, art: HTMLElement): Look | null {
++function lookOf(
++  target: HTMLElement,
++  art: HTMLElement,
++  /** Given the masks even while the read waits out a fade, which don't animate. */
++  onMasks?: (masked: Pick<Look, 'masks' | 'bare'>) => void
++): Look | null {
+   const picture = target.querySelector<HTMLElement>(`[${STAND_IN}]`);
+   // The stand-in's own values, with no animation or transition of a theme's moving them (BridgeScript
+   // stops them while this is set): read at a random point of a pulse, its filters or opacity changed
+   // at each read, and the app made the picture again each time. It draws nothing, so its animations
+   // starting over as this goes are unseen.
++  // A theme's masks first, which don't animate: read while the art's own fade in runs too, as that
++  // marks the boxes BridgeScript's edges leave alone (`data-tvos-bare`), which showed for the fade's
++  // half second over new art until the first read that wasn't waiting.
++  const masked = masksOf(target, art);
++  onMasks?.(masked);
+   picture?.setAttribute(READING, '');
+   try {
+     let opacity = 1;
++    const outer: Filter[] = [];
+     for (
+       let el: HTMLElement | null = picture ?? target;
+       el;
+@@ -319,15 +607,26 @@ function lookOf(target: HTMLElement, art: HTMLElement): Look | null {
+       if (style.display === 'none' || style.visibility === 'hidden') opacity = 0;
+       // A box the page draws, which a theme animates for good: not followed, as it's read only now and
+       // then, and the app's art would jump between the values it happened on.
+-      else if (!animations.some(endless)) opacity *= Number(style.opacity) || 0;
++      else if (!animations.some(endless)) {
++        opacity *= Number(style.opacity) || 0;
++        // A box's filters too, as a theme darkening the backdrop puts them on the art's box or its
++        // frame more often than on the picture: after the picture's own, outward, as CSS applies a
++        // box's filter to what's drawn inside it (AIOStreamsTVOS).
++        if (el !== picture) {
++          const box = filtersOf(style.filter);
++          opacity *= box.opacity;
++          outer.push(...box.filters);
++        }
++      }
+     }
+     const placing = placingOf(picture);
+     opacity *= placing.opacity;
++    placing.filters = [...placing.filters, ...outer].slice(0, 8);
+     const own = picture && cornersOf(picture);
+     const box = cornersOf(art);
+     const corners =
+       own && rounded(own) ? own : rounded(box) ? box : cornersOf(target);
+-    return { ...placing, opacity, corners };
++    return { ...placing, opacity, corners, ...masked };
+   } finally {
+     picture?.removeAttribute(READING);
+   }
+@@ -462,6 +761,8 @@ export function useAppBackdrop(
+     let frame = 0;
+     /** How custom CSS shows the art, as last read once settled (`lookOf`). */
+     let look: Look = PLAIN_LOOK;
++    /** The art's box pinned to the screen, as last measured (`pinOf`). */
++    let pinning: Pin = null;
+     const hold = (on: boolean) => {
+       if (on === holding) return;
+       holding = on;
+@@ -514,7 +815,34 @@ export function useAppBackdrop(
+       // Read only while no trailer plays in the art's place: the page fades the art's frame off for it
+       // itself, which the app does on its own (`hidden`).
+       const box = art.current;
+-      if (box && !options.current.hidden) look = lookOf(at.target, box) ?? look;
++      // The masks taken even while the rest waits out a fade, so the app's fades and a theme's masks
++      // are right on new art from the start, as BridgeScript's edges are.
++      if (box && !options.current.hidden)
++        look =
++          lookOf(at.target, box, (masked) => {
++            look = { ...look, ...masked };
++          }) ?? look;
++      // The app's fades stand in for upstream's masks: one a theme took off or replaced goes too. The
++      // corner's start fade is its own box's mask, its bottom its frame's; the artwork background's are
++      // the art box's, and the frame's 12rem fade in is the frame's (AIOStreamsTVOS).
++      const corner = !!options.current.fade;
++      const bare = (role: BoxRole) => look.bare.includes(role);
++      const edges = fade && {
++        start: bare('art') ? 0 : fade.start,
++        bottom: bare(corner ? 'target' : 'art') ? 0 : fade.bottom,
++      };
++      const frameFade =
++        html.hasAttribute('data-art-wash') && !bare('target')
++          ? frameFadeOf(at.target) * scale
++          : 0;
++      const fades =
++        edges && (edges.start > 0 || edges.bottom > 0 || frameFade > 0)
++          ? edges
++          : null;
++      // The art's box, or one it's in, pinned to the screen (a theme's `position: fixed` on the hero's
++      // art): the app's art stays put as the page scrolls; `sticky` is measured again as it scrolls
++      // (`scrolled`), as it moves until it sticks (AIOStreamsTVOS).
++      pinning = pinOf(art.current);
+       send({
+         src: next,
+         frame: scaled(at.box, scale),
+@@ -547,16 +875,24 @@ export function useAppBackdrop(
+         filters: look.filters.map((f) =>
+           f.name === 'blur' ? { ...f, value: f.value * scale } : f
+         ),
++        // A theme's own masks on the art's boxes, drawn over the app's art (`masksOf`).
++        masks: look.masks.map((m) => ({
++          ...m,
++          x: m.x * scale,
++          y: m.y * scale,
++          width: m.width * scale,
++          height: m.height * scale,
++          ...(m.radius ? { radius: m.radius * scale } : {}),
++        })),
+         // No copy of the page's shows over it: the app fades it in from nothing itself.
+         noCopy: true,
+-        ...(fade && {
+-          fade,
++        ...(fades && {
++          fade: fades,
+           rtl: html.dir === 'rtl',
+-          frameFade: html.hasAttribute('data-art-wash')
+-            ? frameFadeOf(at.target) * scale
+-            : 0,
++          frameFade,
+         }),
+         ...(options.current.hidden && { hidden: true }),
++        ...(pinning && { fixed: true }),
+       });
+     };
+     /** Measured again on the next frame, once whatever moved it has. */
+@@ -586,7 +922,12 @@ export function useAppBackdrop(
+     });
+     // A box scrolled inside the page carries the art where the app can't follow: told each frame.
+     const scrolled = (e: Event) => {
+-      if (e.target === document) return;
++      if (e.target === document) {
++        // The app follows the page's own scroll itself, unless the art is pinned: a sticky box moves
++        // until it sticks, so it's measured again.
++        if (pinning === 'sticky') later();
++        return;
++      }
+       const box = e.target;
+       if (box instanceof Node && art.current && box.contains(art.current))
+         later();
+@@ -700,25 +1041,44 @@ export function useAppPageColor() {
+       if (probe.parentElement !== page) page.append(probe);
+       return getComputedStyle(probe).backgroundColor;
+     };
++    let lastCss = '';
+     const check = () => {
+       const page = document.querySelector<HTMLElement>(
+         "[data-ui='page-background']"
+       );
+       if (!page || !pixel) return;
+       const cleared = html.matches(PAGE_CLEARED);
+-      if (cleared && sent) return;
+-      let css = cleared ? probed(page) : getComputedStyle(page).backgroundColor;
+-      // A background with no colour of its own (a theme's gradient or picture in its place) gives the
+-      // page's colour, as the page's boxes over it are drawn in.
+-      if (!cleared && /^(transparent|rgba\(.*,\s*0\))$/.test(css)) css = probed(page);
+-      if (!css || css === seen) return;
+-      seen = css;
++      let css = lastCss;
++      // While BridgeScript clears it, the last colour read, faded as the box is now.
++      if (!cleared || !sent) {
++        css = cleared ? probed(page) : getComputedStyle(page).backgroundColor;
++        // A background with no colour of its own (a theme's gradient or picture in its place) gives the
++        // page's colour, as the page's boxes over it are drawn in.
++        if (!cleared && /^(transparent|rgba\(.*,\s*0\))$/.test(css)) css = probed(page);
++      }
++      // Hidden or faded with the box it's the colour of, as a theme fading the page as a trailer
++      // plays fades it, followed frame by frame (`followFades`); not by its `display`, which
++      // BridgeScript sets (AIOStreamsTVOS). Only while a trailer cuts its hole or a video plays: the
++      // rest of the time the Android app paints the root the page's colour beneath it (styles.css's
++      // `html.see-through[data-host='android-app']`), so a theme hiding or fading the box leaves the
++      // colour as it was, and so does the app.
++      const box = getComputedStyle(page);
++      const shown = !html.matches('[data-video-hole], .playing')
++        ? 1
++        : box.visibility === 'hidden'
++          ? 0
++          : Number(box.opacity) || 0;
++      const key = `${css} ${shown}`;
++      if (!css || key === seen) return;
++      seen = key;
++      lastCss = css;
+       pixel.clearRect(0, 0, 1, 1);
+       // A colour the canvas can't read leaves this, so it's black, as with nothing beneath.
+       pixel.fillStyle = 'transparent';
+       pixel.fillStyle = css;
+       pixel.fillRect(0, 0, 1, 1);
+-      const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
++      const [r, g, b, raw] = pixel.getImageData(0, 0, 1, 1).data;
++      const a = raw * shown;
+       // Over black, as the app has nothing beneath the page's colour.
+       const over = (c: number) => Math.round((c * a) / 255);
+       const color = `rgb(${over(r)}, ${over(g)}, ${over(b)})`;
+@@ -742,10 +1102,13 @@ export function useAppPageColor() {
+       else if (message.drawn === false) html.removeAttribute(COLOR);
+     });
+     check();
+-    // A theme's colours come in a style element the page changes: cheap to read, so read often.
+-    const timer = window.setInterval(check, 1000);
++    // As the page's style sheets, root attributes or focus change (`watchStyles`), as the wash and the
++    // backdrops are, and frame by frame while a theme fades the background (`followFades`).
++    const stopWatching = watchStyles(check);
++    const stopFollowing = followFades(check);
+     return () => {
+-      clearInterval(timer);
++      stopWatching();
++      stopFollowing();
+       unsubscribe();
+       probe.remove();
+       html.removeAttribute(COLOR);
+@@ -835,7 +1198,9 @@ const pair = (text: string) => {
+  */
+ function layersOf(
+   style: CSSStyleDeclaration,
+-  rgba: (css: string) => Omit<Stop, 'at'> | null
++  rgba: (css: string) => Omit<Stop, 'at'> | null,
++  /** The box the layers cover, whose shape a corner's angle is of; the screen's by default. */
++  box?: { width: number; height: number }
+ ): ArtLayer[] {
+   if (!style.backgroundImage || style.backgroundImage === 'none') return [];
+   const images = splitTop(style.backgroundImage);
+@@ -889,7 +1254,9 @@ function layersOf(
+     const turn = /^(-?[\d.]+)(deg|turn|rad|grad)$/.exec(first);
+     if (first.startsWith('to ')) {
+       // A corner's angle is the box's own: the line between the other two corners crosses at 50%.
+-      const corner = (Math.atan2(innerHeight, innerWidth) * 180) / Math.PI;
++      const corner =
++        (Math.atan2(box?.height ?? innerHeight, box?.width ?? innerWidth) * 180) /
++        Math.PI;
+       const sides: Record<string, number> = {
+         'to top': 0,
+         'to right': 90,
+@@ -994,14 +1361,41 @@ export function useAppPageArt() {
+       const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
+       return { r, g, b, a: a / 255 };
+     };
+-    const read = (el: HTMLElement) => {
++    /**
++     * A box's `::before` or `::after`, as a theme puts a wallpaper or an overlay there: its layers, its
++     * colour beneath them as one more, and its opacity, over the whole box, as a hidden box's can't be
++     * measured (a theme's is nearly always `inset: 0`). Null where it has none (AIOStreamsTVOS).
++     */
++    const partOf = (el: HTMLElement, name: '::before' | '::after') => {
++      const style = getComputedStyle(el, name);
++      if (!style.content || style.content === 'none' || style.content === 'normal') return null;
++      if (style.display === 'none') return null;
++      const layers = layersOf(style, rgba);
++      const color = rgba(style.backgroundColor);
++      if (color && color.a > 0)
++        layers.push({
++          kind: 'linear',
++          fixed: false,
++          angle: 180,
++          stops: [
++            { ...color, at: 0 },
++            { ...color, at: 1 },
++          ],
++        });
++      if (!layers.length) return null;
++      const opacity = style.visibility === 'hidden' ? 0 : Number(style.opacity) || 0;
++      return { opacity, layers };
++    };
++    const read = (el: HTMLElement, parts = false) => {
+       el.setAttribute(READING, '');
+       const style = getComputedStyle(el);
+       const layers = layersOf(style, rgba);
+       const shown = style.visibility === 'hidden' ? 0 : Number(style.opacity) || 0;
+       const color = rgba(style.backgroundColor);
++      const before = parts ? partOf(el, '::before') : null;
++      const after = parts ? partOf(el, '::after') : null;
+       el.removeAttribute(READING);
+-      return { layers, opacity: shown, color };
++      return { layers, opacity: shown, color, before, after };
+     };
+     let id = 0;
+     let sent = '';
+@@ -1010,7 +1404,7 @@ export function useAppPageArt() {
+         "[data-ui='page-background']"
+       );
+       const body = read(document.body);
+-      const background = page ? read(page) : null;
++      const background = page ? read(page, true) : null;
+       // A body's layer that isn't `fixed` is drawn on the document, so it moves with the page: the app
+       // lays it the document's height and follows the scroll, each layer as its own attachment has it.
+       const scrolls = body.layers.some((layer) => !layer.fixed);
+@@ -1028,9 +1422,17 @@ export function useAppPageArt() {
+                 }),
+               }
+             : null,
+-        page: background?.layers.length
+-          ? { opacity: background.opacity, layers: background.layers }
+-          : null,
++        // With its `::before` and `::after` over its own layers, as they paint over the box's.
++        page:
++          background &&
++          (background.layers.length || background.before || background.after)
++            ? {
++                opacity: background.opacity,
++                layers: background.layers,
++                ...(background.before && { before: background.before }),
++                ...(background.after && { after: background.after }),
++              }
++            : null,
+       };
+       const now = JSON.stringify(look);
+       if (now === sent) return;
+@@ -1050,6 +1452,8 @@ export function useAppPageArt() {
+     });
+     check();
+     const stopWatching = watchStyles(check);
++    // A theme fading the background box, followed frame by frame (`followFades`).
++    const stopFollowing = followFades(check);
+     // The document growing or shrinking, which a body's background that scrolls is drawn over.
+     let resized = 0;
+     const grows = new ResizeObserver(() => {
+@@ -1059,6 +1463,7 @@ export function useAppPageArt() {
+     grows.observe(document.documentElement);
+     return () => {
+       stopWatching();
++      stopFollowing();
+       grows.disconnect();
+       cancelAnimationFrame(resized);
+       unsubscribe();

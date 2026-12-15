@@ -1,0 +1,158 @@
+diff --git a/packages/ui/src/shared/donation-modal.tsx b/packages/ui/src/shared/donation-modal.tsx
+index 5191b4c..c1d559c 100644
+--- a/packages/ui/src/shared/donation-modal.tsx
++++ b/packages/ui/src/shared/donation-modal.tsx
+@@ -7,14 +7,22 @@ import { uiText } from '../core/text';
+ export function DonationModal({
+   open,
+   onOpenChange,
++  onCloseAutoFocus,
+ }: {
+   open: boolean;
+   onOpenChange: (open: boolean) => void;
++  /** Where focus goes as it closes, for a dialog opened from code, which has no trigger. */
++  onCloseAutoFocus?: (e: Event) => void;
+ }) {
+   const githubSponsorsUrl = 'https://github.com/sponsors/Viren070';
+   const kofiUrl = 'https://ko-fi.com/Viren070';
+   return (
+-    <Modal open={open} onOpenChange={onOpenChange} title={uiText.donateTitle}>
++    <Modal
++      open={open}
++      onOpenChange={onOpenChange}
++      onCloseAutoFocus={onCloseAutoFocus}
++      title={uiText.donateTitle}
++    >
+       <div className="flex flex-col gap-5 items-center text-center p-2">
+         <div className="flex flex-col gap-2 items-center">
+           <span className="text-3xl">💖</span>
+diff --git a/packages/web/src/app/settings/account.tsx b/packages/web/src/app/settings/account.tsx
+index d4f20da..e56cafc 100644
+--- a/packages/web/src/app/settings/account.tsx
++++ b/packages/web/src/app/settings/account.tsx
+@@ -11,6 +11,7 @@ import {
+   ConfirmationDialog,
+   useConfirmationDialog,
+ } from '@aiostreams/ui/shared/confirmation-dialog';
++import { useRestoreFocus } from '@/lib/input';
+ import { useSession } from '@/lib/jellyfin/session';
+ import { useOwnAvatar } from '@/lib/jellyfin/history';
+ import { useCanSwitch } from '@/lib/profiles';
+@@ -36,6 +37,8 @@ export function AccountSection() {
+     actionText: t`Sign out`,
+     onConfirm: signOut,
+   });
++  // Opened from code, with no trigger, so Cancel gives focus back to Sign out (AIOStreamsTVOS).
++  const restoreSignOut = useRestoreFocus(confirmSignOut.isOpen);
+   const button = 'w-full rounded-full sm:w-auto';
+   const quickConnect = useQuery({
+     queryKey: ['jf-quick-connect-enabled', client.base],
+@@ -138,7 +141,10 @@ export function AccountSection() {
+           />
+         </SettingsCard>
+       )}
+-      <ConfirmationDialog {...confirmSignOut} />
++      <ConfirmationDialog
++        {...confirmSignOut}
++        onCloseAutoFocus={restoreSignOut}
++      />
+       <QuickConnectDialog
+         open={approving}
+         onClose={() => setApproving(false)}
+@@ -158,6 +164,8 @@ function QuickConnectDialog({
+   const [code, setCode] = React.useState('');
+   const [busy, setBusy] = React.useState(false);
+   const [error, setError] = React.useState<string | null>(null);
++  // Opened from code, with no trigger, so focus goes back to Enter a code (AIOStreamsTVOS).
++  const restoreFocus = useRestoreFocus(open);
+   React.useEffect(() => {
+     if (!open) return;
+     setCode('');
+@@ -182,6 +190,7 @@ function QuickConnectDialog({
+       data-name="quick-connect"
+       open={open}
+       onOpenChange={(next) => !next && onClose()}
++      onCloseAutoFocus={restoreFocus}
+       title={t`Quick Connect`}
+       description={t`Enter the code the other device shows.`}
+     >
+diff --git a/packages/web/src/app/settings/page.tsx b/packages/web/src/app/settings/page.tsx
+index 2bebe9f..d52b551 100644
+--- a/packages/web/src/app/settings/page.tsx
++++ b/packages/web/src/app/settings/page.tsx
+@@ -39,6 +39,7 @@ import { currentHost } from '@/lib/hosts';
+ import { shellHost } from '@/lib/hosts/shell';
+ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { navigate, to } from '@/lib/paths';
++import { useRestoreFocus } from '@/lib/input';
+ import { pageOpening } from '@/lib/page-open';
+ import { canPlayWithWebGpu } from '@/lib/playback/player-choice';
+ import { useLatest } from '@/hooks/use-latest';
+@@ -709,6 +710,8 @@ export function SettingsPage({ tab, who }: { tab: string; who: string }) {
+     [all, whose.target, layer]
+   );
+   const donation = useDisclosure(false);
++  // Opened from code, with no trigger, so focus goes back to the Donate button (AIOStreamsTVOS).
++  const restoreDonation = useRestoreFocus(donation.isOpen);
+   const wide = useMediaQuery('(min-width: 1024px)');
+   const [query, setQuery] = React.useState('');
+   const typed = React.useMemo(() => searchWords(query), [query]);
+@@ -747,7 +750,11 @@ export function SettingsPage({ tab, who }: { tab: string; who: string }) {
+       ) : (
+         <NarrowSettings {...shared} picked={picked} />
+       )}
+-      <DonationModal open={donation.isOpen} onOpenChange={donation.toggle} />
++      <DonationModal
++        open={donation.isOpen}
++        onOpenChange={donation.toggle}
++        onCloseAutoFocus={restoreDonation}
++      />
+     </SettingsLayer>
+   );
+ }
+diff --git a/packages/web/src/app/settings/streaming.tsx b/packages/web/src/app/settings/streaming.tsx
+index abcd598..f8bf89f 100644
+--- a/packages/web/src/app/settings/streaming.tsx
++++ b/packages/web/src/app/settings/streaming.tsx
+@@ -10,6 +10,7 @@ import { Textarea } from '@aiostreams/ui/textarea';
+ import { formatBytes, formatSpeed } from '@aiostreams/ui/core/format';
+ import { currentHost } from '@/lib/hosts';
+ import { appBridge, appleTv } from '@/lib/hosts/shell/bridge';
++import { useRestoreFocus } from '@/lib/input';
+ import {
+   settings,
+   useSetting,
+@@ -67,6 +68,8 @@ function CacheRow({ streams }: { streams: EngineStreams }) {
+ function TorrentSwitch() {
+   const [enabled, setEnabled] = useSetting(settings.p2p.enabled);
+   const [asking, setAsking] = React.useState(false);
++  // Opened from code, with no trigger, so focus goes back to the switch itself (AIOStreamsTVOS).
++  const restoreFocus = useRestoreFocus(asking);
+   return (
+     <>
+       <Switch
+@@ -81,6 +84,7 @@ function TorrentSwitch() {
+         data-name="p2p"
+         open={asking}
+         onOpenChange={(next) => !next && setAsking(false)}
++        onCloseAutoFocus={restoreFocus}
+         title={t`Play torrent versions?`}
+       >
+         <div className="space-y-4">
+@@ -162,6 +166,8 @@ function WireguardModal({
+ }) {
+   const [text, setText] = React.useState('');
+   const file = React.useRef<HTMLInputElement>(null);
++  // Opened from code, with no trigger, so focus goes back to the button that opened it (AIOStreamsTVOS).
++  const restoreFocus = useRestoreFocus(open);
+   React.useEffect(() => {
+     if (open) setText('');
+   }, [open]);
+@@ -172,6 +178,7 @@ function WireguardModal({
+       data-name="wireguard"
+       open={open}
+       onOpenChange={(next) => !next && onClose()}
++      onCloseAutoFocus={restoreFocus}
+       title={t`WireGuard file`}
+       description={t`Paste the .conf file your VPN service gives out, or import it. It stays on this device.`}
+     >

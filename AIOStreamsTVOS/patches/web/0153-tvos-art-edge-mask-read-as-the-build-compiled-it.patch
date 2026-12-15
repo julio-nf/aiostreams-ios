@@ -1,0 +1,45 @@
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index a834ce7..294a1b2 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -351,6 +351,31 @@ function computedMask(css: string): string {
+   return value;
+ }
+ 
++/** Masks as WebKit computes them for a class, as the build's stylesheet compiled its rule. */
++const classMasks = new Map<string, string>();
++let classProbe: HTMLElement | null = null;
++
++/**
++ * The mask a `[mask-image:…]` class gives, read off a hidden probe wearing it: the build's CSS
++ * minifier rewrites the class's gradient (`to top` as `0deg`, `transparent` as `rgba(0, 0, 0, 0)`),
++ * which WebKit then computes apart from the class's own text, so the art's 2px edge mask read as a
++ * theme's and the art went `bare`: no fade from the app and no edge from BridgeScript, and the art's
++ * last row showed past the shade as a sliver (AIOStreamsTVOS).
++ */
++function classMask(token: string): string {
++  const known = classMasks.get(token);
++  if (known !== undefined) return known;
++  if (!classProbe) {
++    classProbe = document.createElement('div');
++    classProbe.style.display = 'none';
++    document.body.append(classProbe);
++  }
++  classProbe.className = token;
++  const value = maskOfStyle(getComputedStyle(classProbe));
++  classMasks.set(token, value);
++  return value;
++}
++
+ /**
+  * The masks upstream gives a box: its classes' (`[mask-image:…]`, any variant), and with "Background
+  * from artwork" on, the art's fade into the wash (styles.css's `--fade-down` and `--fade-side`).
+@@ -364,6 +389,8 @@ function upstreamMasks(el: HTMLElement): Set<string> {
+     const m = /^(.*?)\[mask-image:(.+)\]$/.exec(token);
+     if (!m) continue;
+     own.add(computedMask(m[2].replace(/_/g, ' ')));
++    // As compiled; only an unconditional class's, as a variant's rule needn't hold on the probe.
++    if (!m[1]) own.add(classMask(token));
+     if (!m[1]) conditional = false;
+   }
+   if (own.size > 0 && conditional) own.add('none');

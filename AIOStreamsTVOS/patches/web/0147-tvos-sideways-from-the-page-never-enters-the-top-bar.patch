@@ -1,0 +1,30 @@
+diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
+index 0ea42e3e3..e572eca90 100644
+--- a/packages/web/src/lib/input/focus.ts
++++ b/packages/web/src/lib/input/focus.ts
+@@ -398,6 +398,11 @@ function pick(
+       // the card was off the top of the screen, the sidebar, fixed and the screen's height, lay
+       // wholly below it: the next Down opened it (AIOStreamsTVOS).
+       if (!sideways && besideNav(way.el)) continue;
++      // Nor does left or right enter a navigation across the top from the page, which Up reaches:
++      // with the top bar, Right from a settings tab skipped its section's switches, at the window's
++      // far side under the bar's Settings button, which lay as near across, for that button
++      // (AIOStreamsTVOS).
++      if (sideways && acrossNav(way.el) && !acrossNav(from)) continue;
+       // The nearest bar that way, as a page's own sticky column before the sidebar past it.
+       const box = bar ?? way.el;
+       if (!gaps.has(box)) gaps.set(box, barGap(home ?? from, box, dir));
+@@ -412,6 +417,13 @@ function pick(
+   return beside ? null : other;
+ }
+ 
++/** In a navigation that Back reaches up or down (`data-nav-back` up or down), as the bar across the top. */
++function acrossNav(el: Element): boolean {
++  const nav = el.closest<HTMLElement>('[data-nav-back]');
++  const side = nav ? navSide(nav.dataset.navBack) : undefined;
++  return side === 'up' || side === 'down';
++}
++
+ /** In a navigation that Back reaches sideways (`data-nav-back` start or end), as a TV's rail. */
+ function besideNav(el: Element): boolean {
+   const nav = el.closest<HTMLElement>('[data-nav-back]');

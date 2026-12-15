@@ -47,6 +47,14 @@ final class PlayerChannel {
     private var framesAllowed = false
     /// The web app's Sound settings: the channel cap, dialogue boost, night mode and binaural.
     private var shaping = AudioShaping()
+    /// The page's Dolby Vision switch: off plays a Dolby Vision video as its HDR10 / HLG base layer.
+    private var dolbyVision = true
+    /// The page's Dolby Vision profile 7 FEL switch, sent only as on with Dolby Vision on too.
+    private var dolbyVisionFel = true
+    /// The page's Atmos and DTS:X heights switch.
+    private var objectAudio = true
+    /// The page's Hardware decoding switch: off decodes on the engine's software player.
+    private var hardwareDecoding = true
     private var indexTask: Task<[SubtitleIndex.Timeline]?, Never>?
     private var lineWatch: Task<Void, Never>?
     private var wantsPaused = false
@@ -86,6 +94,12 @@ final class PlayerChannel {
     // MARK: - From the engine
 
     private func observe() {
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in self?.wentAway() }
+            .store(in: &bag)
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.cameBack() }
+            .store(in: &bag)
         engine.$state
             .sink { [weak self] state in self?.stateChanged(state) }
             .store(in: &bag)
@@ -141,8 +155,11 @@ final class PlayerChannel {
         engine.$activeSubtitleTrackIndex.removeDuplicates()
             .sink { [weak self] index in self?.state(["subtitle": JSON.id(index)]) }
             .store(in: &bag)
+        // The list it's about to hold: `@Published` tells before it stores the value, so reading
+        // `engine.mediaChapters` here gave the old list, which for a new file was the empty one, and the
+        // page never got the file's chapters (no Chapters button, no marks on the seek bar).
         engine.$mediaChapters
-            .sink { [weak self] _ in self?.sendChapters() }
+            .sink { [weak self] chapters in self?.sendChapters(chapters) }
             .store(in: &bag)
         engine.$subtitleCues
             .sink { [weak self] cues in self?.overlay.setCues(cues) }
@@ -191,6 +208,67 @@ final class PlayerChannel {
             break
         }
         nowPlaying.update(playing: state == .playing)
+    }
+
+    // MARK: - Away from the app
+
+    /// When the app left the screen with a title loaded, and where that title was.
+    private var away: (since: Date, at: Double)?
+    /// Where coming back loaded the title again from, which holds until that load has played.
+    private var reopenedFrom: Double?
+
+    private func wentAway() {
+        away = hasMedia ? (Date(), engine.currentTime) : nil
+    }
+
+    /// Back in the app. A paused title, or a playing one the engine doesn't keep for its sound, is
+    /// released in the background (AetherEngine's background behaviour), and the engine says so: it's
+    /// loaded again where it was and waits paused, as the TV apps do. Without this it stayed on its
+    /// spinner until it was replayed from the page.
+    private func cameBack() {
+        let away = self.away
+        self.away = nil
+        guard hasMedia else { return }
+        if engine.needsForegroundVideoRestore {
+            let generation = self.generation
+            AppLog.info("player", "back from the background: restoring at \(Int(engine.currentTime + archiveOffset))s")
+            wantsPaused = true
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    try await self.engine.reloadAtCurrentPosition()
+                    guard generation == self.generation else { return }
+                    self.engine.pause()
+                } catch {
+                    guard generation == self.generation, self.hasMedia else { return }
+                    AppLog.warn("player", "restore failed (\(error.localizedDescription)); opening again")
+                    self.reopen()
+                }
+            }
+            return
+        }
+        // iOS suspends an app that isn't playing in the background or in Picture in Picture, and
+        // the stream's connections don't outlive that. A title that stood still while the app was
+        // away a while is loaded again where it was, as replaying it from the page would.
+        guard let away else { return }
+        let gone = Date().timeIntervalSince(away.since)
+        guard gone >= 20 else { return }
+        // Playing on in the background or in the window, it kept up.
+        guard engine.currentTime - away.at < gone / 2 else { return }
+        if engine.state != .playing { wantsPaused = true }
+        AppLog.info("player", "back after \(Int(gone))s with the title still")
+        reopen()
+    }
+
+    /// The page's last load again, where the title is, or for live, at the edge.
+    private func reopen() {
+        guard var message = lastLoad else { return }
+        let live = JSON.flag(message["live"]) == true
+        let position = engine.currentTime + archiveOffset
+        AppLog.info("player", "loading it again at \(Int(position))s")
+        message["startMs"] = live ? 0 : JSON.finite(max(position, 0) * 1000)
+        reopenedFrom = position
+        load(message)
     }
 
     private func state(_ fields: [String: Any]) {
@@ -319,8 +397,8 @@ final class PlayerChannel {
         send(["type": "player-tracks", "tracks": tracks])
     }
 
-    private func sendChapters() {
-        let chapters: [[String: Any]] = engine.mediaChapters.map { chapter in
+    private func sendChapters(_ list: [ChapterInfo]? = nil) {
+        let chapters: [[String: Any]] = (list ?? engine.mediaChapters).map { chapter in
             var json: [String: Any] = ["startMs": JSON.finite(chapter.startSeconds * 1000)]
             if !chapter.name.isEmpty { json["title"] = chapter.name }
             return json
@@ -360,7 +438,9 @@ final class PlayerChannel {
     /// False for a message that isn't the player's.
     func handle(_ type: String, _ message: [String: Any]) -> Bool {
         switch type {
-        case "player-load": load(message)
+        case "player-load":
+            reopenedFrom = nil
+            load(resumed(message))
         case "player-stop": stop()
         case "player-set": change(message)
         case "player-seek":
@@ -399,6 +479,11 @@ final class PlayerChannel {
         case "player-settings":
             if let delay = JSON.number(message["audioDelayMs"]) { engine.setAudioDelay(delay / 1000) }
             setShaping(message)
+            // Read at the next load, as on the Apple TV: none of them can change under a playing video.
+            if let on = JSON.flag(message["dolbyVision"]) { dolbyVision = on }
+            if let on = JSON.flag(message["dolbyVisionFel"]) { dolbyVisionFel = on }
+            if let on = JSON.flag(message["objectAudio"]) { objectAudio = on }
+            if let on = JSON.flag(message["hardwareDecoding"]) { hardwareDecoding = on }
             if let on = JSON.flag(message["upscaling"]) { setUpscaling(on) }
         case "now-playing":
             nowPlaying.setItem(message["item"] as? [String: Any])
@@ -433,9 +518,43 @@ final class PlayerChannel {
     }
 
     /// A page that loads again never owns the video the last one started.
-    func pageLoading() {
+    /// - Parameter reopens: the page loads again on the player's own page, which opens the
+    ///   title again by itself, from where it was first started. It starts where it was instead.
+    func pageLoading(reopens: Bool = false) {
+        resumeAt = nil
+        if reopens, hasMedia, JSON.flag(lastLoad?["live"]) != true, archive == nil {
+            // Coming back may have just loaded it again, which hasn't reached its place yet.
+            let seconds = max(engine.currentTime, reopenedFrom ?? 0)
+            if seconds >= 1 {
+                resumeAt = (seconds * 1000, Date().addingTimeInterval(120))
+                AppLog.info("player", "the page loads again; its title starts again at \(Int(seconds))s")
+            }
+        }
         if loadedURL != nil { stop() }
         nowPlaying.setItem(nil)
+    }
+
+    /// Where the title the page reopens after loading again starts, for a while.
+    private var resumeAt: (ms: Double, until: Date)?
+
+    /// The page's first load after it loaded again, from where its title was stopped.
+    private func resumed(_ message: [String: Any]) -> [String: Any] {
+        guard let resume = resumeAt else { return message }
+        resumeAt = nil
+        guard Date() < resume.until, JSON.flag(message["live"]) != true, JSON.flag(message["append"]) != true,
+              (JSON.number(message["startMs"]) ?? 0) < resume.ms else { return message }
+        var message = message
+        message["startMs"] = resume.ms
+        return message
+    }
+
+    /// A trailer AVPlayer reads as it is: YouTube's HLS, or an address naming HLS or a container AVFoundation
+    /// opens. One in Matroska, WebM or the like stays on the engine.
+    private static func playsOnAVPlayer(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased().hasPrefix("http") == true else { return false }
+        let host = url.host?.lowercased() ?? ""
+        return host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
+            || ["m3u8", "m3u", "mp4", "m4v", "mov"].contains(url.pathExtension.lowercased())
     }
 
     private func load(_ message: [String: Any]) {
@@ -480,15 +599,35 @@ final class PlayerChannel {
         options.audioShaping = shaping
         // ASS and SSA events keep their markup, for libass to draw them as styled.
         options.preserveASSMarkup = true
-        // TrueHD Atmos and DTS:X with their heights, which iOS plays as Spatial Audio (OS 26 and later).
-        options.objectAudioRendering = .render(.l714)
-        // Anime upscaling: the page asks for it on a title it knows is anime, with its setting on.
-        options.upscalesLowResolutionVideo = upscaling
+        // TrueHD Atmos and DTS:X with their heights, which iOS plays as Spatial Audio (OS 26 and later), with
+        // the page's Atmos and DTS:X heights switch on and Channels on Automatic: a channel cap shapes the
+        // sound, which the engine would put ahead of the render anyway.
+        if objectAudio && shaping.maxChannels == nil { options.objectAudioRendering = .render(.l714) }
+        // The page's Dolby Vision switch: off plays Dolby Vision as its HDR10 / HLG base layer. Profile 5 has
+        // no base layer and keeps Dolby Vision either way.
+        if !dolbyVision { options.dolbyVisionHandling = .baseLayerOnly }
+        // The page's Dolby Vision profile 7 FEL switch: the engine folds a full enhancement layer into the
+        // 8.1 RPU's curves by default with DolbyVisionFelCurves built in, so it's turned off here unless
+        // both switches are on.
+        options.foldsDolbyVisionFEL = dolbyVision && dolbyVisionFel
+        // The page's Hardware decoding switch, for video that shows artefacts or stays black: off decodes in
+        // software on the engine's software player, as on the Apple TV.
+        if !hardwareDecoding { options.preferredDecodePath = .software }
+        // Anime upscaling: the page asks for it on a title it knows is anime, with its setting on. A trailer
+        // stays as it is.
+        let trailer = JSON.flag(message["trailer"]) == true
+        options.upscalesLowResolutionVideo = upscaling && !trailer
         options.upscaleScaler = .lineArt
+        // AV1, VP9, VC-1 and the rest the device decodes itself reach an AirPlay TV as sound alone;
+        // with this, they're re-encoded with the hardware encoder so the picture goes too.
+        options.transcodesVideoForAirPlayReceiver = true
         // Forced-only and none leave full subtitles off; the page picks forced ones itself.
         if mode == "default" || mode == "always" || mode == "smart" {
             options.preferredSubtitleLanguages = JSON.strings(message["subtitleLanguages"])
         }
+        // A trailer AVPlayer can open plays on it as it is (`playsOnAVPlayer`), which reads the captions the
+        // file carries, as on the Apple TV. The engine's remux to a playlist of its own leaves them out.
+        if trailer && Self.playsOnAVPlayer(url) { options.nativeRemoteHLS = true }
         // A remote HLS stream's subtitles are AVPlayer's own, which arrive after the load and which
         // the engine leaves unpicked: the first in the user's languages is picked once they do.
         nativePickLanguages = mode == "always" ? JSON.strings(message["subtitleLanguages"]) : []
@@ -528,6 +667,7 @@ final class PlayerChannel {
                 guard current == self.generation else { return }
                 self.applyTransport()
                 self.event("loaded")
+                self.reopenedFrom = nil
                 self.playingUpscaled = options.upscalesLowResolutionVideo
                 self.applyUpscaling()
                 if self.wantsPaused { self.engine.pause() } else { self.engine.play() }

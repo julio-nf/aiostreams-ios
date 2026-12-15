@@ -1,0 +1,31 @@
+diff --git a/packages/web/src/features/player/mini-player.tsx b/packages/web/src/features/player/mini-player.tsx
+index c526e74..4c70f75 100644
+--- a/packages/web/src/features/player/mini-player.tsx
++++ b/packages/web/src/features/player/mini-player.tsx
+@@ -758,6 +758,9 @@ function DockedPlayer({
+       radius,
+       bottomRadius: radius,
+       subtitles: true,
++      // The preview draws nothing over a playing channel; its spinner and error show only while the
++      // video is hidden (AIOStreamsTVOS).
++      over: true,
+     }),
+     [box, covered, error, loading, radius]
+   );
+diff --git a/packages/web/src/lib/playback/engine.ts b/packages/web/src/lib/playback/engine.ts
+index 649b6b7..da35767 100644
+--- a/packages/web/src/lib/playback/engine.ts
++++ b/packages/web/src/lib/playback/engine.ts
+@@ -151,6 +151,12 @@ export interface VideoFrame {
+   bottomRadius: number;
+   /** Subtitles show in the mini player. */
+   subtitles: boolean;
++  /**
++   * Nothing of the page draws over the box while it shows, so the Apple TV app puts its video over
++   * the page rather than cutting a hole through it, which redrew the whole page each frame anything
++   * on it moved (AIOStreamsTVOS).
++   */
++  over?: boolean;
+ }
+ 
+ /** A stretch the page offers to skip; `auto` when it skips it unasked. */

@@ -13,7 +13,7 @@ settings:
     MARKETING_VERSION: "0.2.7"
     CURRENT_PROJECT_VERSION: "1"
 packages:
-  # AetherEngine 7.78.0 with TrueHD Atmos and DTS:X heights and Dolby Vision FEL turned on.
+  # AetherEngine (Mickey's fork, at 7.83.0) with TrueHD Atmos and DTS:X heights and Dolby Vision FEL turned on.
   AetherEngineFeatures:
     path: Packages/AetherEngineFeatures
 targets:
@@ -32,6 +32,9 @@ targets:
     dependencies:
       - package: AetherEngineFeatures
         product: AetherEngineFeatures
+      # AIOStreams' torrent and usenet engine, a static library from scripts/build-engine.sh.
+      - framework: build/AIOStreamsEngine.xcframework
+        embed: false
     info:
       path: AIOStreams/Info.plist
       properties:
@@ -88,95 +91,3 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-  AIOStreamsTV:
-    type: application
-    platform: tvOS
-    sources:
-      - path: TV/Sources
-      - path: TV/Assets.xcassets
-      # The app's strings in the web app's languages, from scripts/localization/build.py.
-      - path: TV/Localization
-      # Inter, the web app's typeface (SIL Open Font License, TV/Fonts/OFL.txt).
-      - path: TV/Fonts
-        buildPhase: resources
-      # Shared with the iOS app.
-      - path: AIOStreams/Sources/Support.swift
-      - path: AIOStreams/Sources/SubtitleOverlayView.swift
-      - path: AIOStreams/Sources/AssRenderer.swift
-      - path: AIOStreams/Sources/CatchUpArchive.swift
-      - path: AIOStreams/Sources/YouTube.swift
-      - path: TV/Shared
-    dependencies:
-      - package: AetherEngineFeatures
-        product: AetherEngineFeatures
-      # Continue watching and Next up on the Apple TV's home screen.
-      - target: AIOStreamsTVTopShelf
-        embed: true
-    entitlements:
-      path: TV/AIOStreamsTV.entitlements
-      properties:
-        com.apple.security.application-groups: [group.io.github.aiostreams-ios.tv]
-    info:
-      path: TV/Info.plist
-      properties:
-        CFBundleDisplayName: AIOStreams
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDevelopmentRegion: en
-        CFBundleLocalizations: [en, ar, de, el, es, fr, id, it, ms, pl, pt-BR, pt-PT, ro, tr, zh-Hans]
-        LSRequiresIPhoneOS: true
-        UILaunchScreen:
-          UIColorName: ""
-        UIUserInterfaceStyle: Dark
-        UIBackgroundModes:
-          - audio
-        # Self-hosted servers, and many streams and live channels, are plain http, on the local
-        # network or not. Only this key: with NSAllowsLocalNetworking (or the media or web content
-        # ones) beside it, iOS and tvOS ignore it and allow plain http on the local network alone.
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
-        NSLocalNetworkUsageDescription: AIOStreams connects to your server and streams on your local network.
-        # Top Shelf's links: a title's page, or playing it.
-        CFBundleURLTypes:
-          - CFBundleURLName: io.github.aiostreams-ios.tv.link
-            CFBundleURLSchemes:
-              - aiostreams
-        UIAppFonts:
-          - Inter-Regular.ttf
-          - Inter-Medium.ttf
-          - Inter-SemiBold.ttf
-          - Inter-Bold.ttf
-          - Inter-ExtraBold.ttf
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.aiostreams-ios.tv
-        TARGETED_DEVICE_FAMILY: "3"
-        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
-        CODE_SIGN_STYLE: Automatic
-  AIOStreamsTVTopShelf:
-    # A modern extension (NSExtensionMain): tvOS 26 and later start Top Shelf providers as these, and
-    # one built as a legacy TV extension exits before its code runs, leaving only the static image.
-    type: app-extension
-    platform: tvOS
-    sources:
-      - path: TV/TopShelf
-        excludes: ["*.entitlements"]
-      - path: TV/Shared
-    entitlements:
-      path: TV/TopShelf/TopShelf.entitlements
-      properties:
-        com.apple.security.application-groups: [group.io.github.aiostreams-ios.tv]
-    info:
-      path: TV/TopShelf/Info.plist
-      properties:
-        CFBundleDisplayName: AIOStreams Top Shelf
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.tv-top-shelf
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ContentProvider
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.aiostreams-ios.tv.topshelf
-        TARGETED_DEVICE_FAMILY: "3"
-        CODE_SIGN_STYLE: Automatic

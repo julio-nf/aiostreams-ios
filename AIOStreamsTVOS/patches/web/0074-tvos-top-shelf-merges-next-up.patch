@@ -1,0 +1,76 @@
+diff --git a/packages/web/src/components/shell/watch-next.tsx b/packages/web/src/components/shell/watch-next.tsx
+index 5608971..c1b1ff4 100644
+--- a/packages/web/src/components/shell/watch-next.tsx
++++ b/packages/web/src/components/shell/watch-next.tsx
+@@ -10,6 +10,7 @@ import {
+   useResume,
+ } from '@/lib/jellyfin/queries';
+ import { useSession } from '@/lib/jellyfin/session';
++import { settings, useSetting } from '@/lib/settings';
+ 
+ const MAX_ITEMS = 10;
+ const REPORTED_MS = 2000;
+@@ -43,9 +44,14 @@ export function WatchNextSync() {
+         };
+       });
+   }, [client, resume.data, nextUp.data]);
++  // Sent again as it changes: the Apple TV app's Top Shelf merges the rows as the home page does
++  // (AIOStreamsTVOS). The value this renders with goes with the list: read from the settings again as
++  // the effect runs, it could be the default for a moment, as the page's settings are put back while
++  // the page draws itself again (a language change), and a wrong value then stayed.
++  const [merged] = useSetting(settings.interface.mergeNextUp);
+   React.useEffect(() => {
+-    if (items) currentHost().watchNext?.(items);
+-  }, [items]);
++    if (items) currentHost().watchNext?.(items, merged);
++  }, [items, merged]);
+   const { refetch: refetchResume } = resume;
+   const { refetch: refetchNextUp } = nextUp;
+   React.useEffect(() => {
+diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
+index d489b66..4f365e7 100644
+--- a/packages/web/src/lib/hosts/index.ts
++++ b/packages/web/src/lib/hosts/index.ts
+@@ -125,8 +125,11 @@ export interface Host {
+   }): Promise<string | null>;
+   /** Saves a file the page made, for a web view that drops download links. */
+   saveFile?(name: string, type: string, text: string): void;
+-  /** Replaces what the system's row of what to watch next shows from this app. */
+-  watchNext?(items: WatchNextItem[]): void;
++  /**
++   * Replaces what the system's row of what to watch next shows from this app; `merged` is the
++   * home page's merge of Next Up into Continue Watching, as it renders (AIOStreamsTVOS).
++   */
++  watchNext?(items: WatchNextItem[], merged?: boolean): void;
+   /** The app's player keeps its own copy of the font file subtitles draw in; null drops it. */
+   subtitleFont?(
+     file: { name: string; data: ArrayBuffer } | null
+diff --git a/packages/web/src/lib/hosts/shell/android.ts b/packages/web/src/lib/hosts/shell/android.ts
+index b8cee96..3146edf 100644
+--- a/packages/web/src/lib/hosts/shell/android.ts
++++ b/packages/web/src/lib/hosts/shell/android.ts
+@@ -3,7 +3,7 @@ import { toast } from 'sonner';
+ import type { Host } from '..';
+ import { onSettingsChange, settings, type PlayerEngine } from '@/lib/settings';
+ import { backGesture, backPressed } from './back-slide';
+-import { appBridge, ask } from './bridge';
++import { appBridge, appleTv, ask } from './bridge';
+ import { shellDownloads } from './downloads';
+ import { shellStreams } from './streams';
+ import {
+@@ -111,8 +111,13 @@ const listen: NonNullable<Host['listen']> = ({ hearing, signal }) =>
+     bridge?.send({ type: 'voice-search' });
+   });
+ 
+-const watchNext: NonNullable<Host['watchNext']> = (items) =>
+-  appBridge()?.send({ type: 'watch-next', items });
++const watchNext: NonNullable<Host['watchNext']> = (items, merged) =>
++  appBridge()?.send({
++    type: 'watch-next',
++    items,
++    // The Apple TV app's Top Shelf shows them as one Continue Watching row, as the home page does (AIOStreamsTVOS).
++    ...(appleTv() && merged !== undefined && { merged }),
++  });
+ 
+ /** Saves it and applies it to what plays next. */
+ export const saveMpvConfig = (text: string) =>

@@ -1,0 +1,272 @@
+diff --git a/packages/web/src/app/item/_components/trailer.tsx b/packages/web/src/app/item/_components/trailer.tsx
+index cdc149f05..8cf26b9c7 100644
+--- a/packages/web/src/app/item/_components/trailer.tsx
++++ b/packages/web/src/app/item/_components/trailer.tsx
+@@ -6,6 +6,7 @@ import { LuChevronUp } from 'react-icons/lu';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { currentHost } from '@/lib/hosts';
+ import { appleTv } from '@/lib/hosts/shell/bridge';
++import { useAppShades } from '@/lib/hosts/shell/app-backdrop';
+ import { focusOn, keyboardFocus, useAction, usingKeys } from '@/lib/input';
+ import { trailersOf } from '@/lib/playback/trailers';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+@@ -47,6 +48,9 @@ export function useItemTrailer(item: BaseItemDto | undefined) {
+   const [name, setName] = React.useState('');
+   const [full, setFull] = React.useState(false);
+   const [spot, setSpot] = React.useState<HTMLDivElement | null>(null);
++  // The shades over the trailer, which the Apple TV app draws in the page's place (AIOStreamsTVOS).
++  const [shades, setShades] = React.useState<HTMLDivElement | null>(null);
++  useAppShades(shades, shown && !full);
+   // Once over, it waits for the next visit.
+   const [over, setOver] = React.useState(false);
+   // The page goes inert under it, which drops focus.
+@@ -167,6 +171,7 @@ export function useItemTrailer(item: BaseItemDto | undefined) {
+           className="pointer-events-none fixed inset-0 -z-[4]"
+         >
+           <div
++            ref={setShades}
+             className={cn(
+               'absolute inset-0 transition-opacity duration-500',
+               // The app draws the art beneath the page, so nothing of the page's covers these
+diff --git a/packages/web/src/components/media/hero.tsx b/packages/web/src/components/media/hero.tsx
+index 30440d14f..1bae239a7 100644
+--- a/packages/web/src/components/media/hero.tsx
++++ b/packages/web/src/components/media/hero.tsx
+@@ -16,6 +16,7 @@ import {
+   ArtStandIn,
+   CORNER_FADE,
+   useAppBackdrop,
++  useAppShades,
+ } from '@/lib/hosts/shell/app-backdrop';
+ import { usePageShown } from '@/lib/page-shown';
+ import { useFetchNextUp, useItem } from '@/lib/jellyfin/queries';
+@@ -626,6 +627,9 @@ function HeroTrailer({
+ }) {
+   const [spot, setSpot] = React.useState<HTMLDivElement | null>(null);
+   const [shown, setShown] = React.useState(false);
++  // The shades around the trailer, which the Apple TV app draws in the page's place (AIOStreamsTVOS).
++  const [shades, setShades] = React.useState<HTMLDivElement | null>(null);
++  useAppShades(shades, shown);
+   return (
+     <div
+       ref={setSpot}
+@@ -634,6 +638,7 @@ function HeroTrailer({
+       className="pointer-events-none absolute end-0 top-0 aspect-[2.39/1] h-full"
+     >
+       <div
++        ref={setShades}
+         className={cn(
+           'absolute -inset-px',
+           // The app draws the art beneath the page, so nothing of the page's covers these until the
+diff --git a/packages/web/src/lib/hosts/shell/app-backdrop.ts b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+index cfc0d8238..145f6b3f7 100644
+--- a/packages/web/src/lib/hosts/shell/app-backdrop.ts
++++ b/packages/web/src/lib/hosts/shell/app-backdrop.ts
+@@ -1476,3 +1476,207 @@ export function useAppPageArt() {
+     };
+   }, []);
+ }
++
++/**
++ * On a trailer's shades' box once the app draws them (BridgeScript hides the page's own, and the boxes
++ * in it). Read past that with `data-tvos-reading` on the box.
++ */
++const SHADES = 'data-app-shades';
++
++/** Each page's shades, apart, as a title page's and the home page's hero's can both be up for a moment. */
++let nextShades = 0;
++
++/** A shade box as the app draws it: where it lies, in the page's pixels, its opacity and its layers. */
++interface ShadeBox {
++  x: number;
++  y: number;
++  width: number;
++  height: number;
++  opacity: number;
++  layers: ArtLayer[];
++}
++
++/**
++ * On an Apple TV, a trailer's shades drawn by the app, between the trailer and the page
++ * (AIOStreamsTVOS, ShadeStage.swift): the gradients from the page's colour over a title page's trailer
++ * (`[data-ui=item-trailer]`) and around the home page's hero's (`[data-ui=hero-trailer]`), in `box`.
++ * Drawn by WebKit, a title page's two full-screen gradients took about 190 MB of the page's memory
++ * for a moment each time a trailer came in (scripts/process-memory.py), however they were drawn: with
++ * a 4K screen's worth of the page already held, a few trailers in a row ended the page.
++ *
++ * The box and each box in it are read with `data-tvos-reading` on the box for that moment, past
++ * BridgeScript's rule that hides them: where each lies, its `linear-gradient()`s and colour, and its
++ * opacity. A box of one colour faded by a `linear-gradient()` mask, as the hero's are, is the same
++ * gradient in that colour. On the page's document unless it's in a `fixed` box, as the hero is, so the
++ * app moves it with the page's scroll. Shown with the trailer (`on`), faded in and out by the app over
++ * the box's own `transition-duration`. A theme's shade the app can't draw (a picture, another kind of
++ * gradient, another mask, a shadow) leaves the page drawing its own, as before. Read as the CSS changes
++ * (`watchStyles`) and sent when it differs.
++ */
++export function useAppShades(box: HTMLElement | null, on: boolean) {
++  const [owner] = React.useState(() => ++nextShades);
++  const shownNow = React.useRef(on);
++  shownNow.current = on;
++  const checkNow = React.useRef<(() => void) | null>(null);
++  React.useEffect(() => {
++    const shell = appBridge();
++    if (!shell || !appleTv() || !box) return;
++    const canvas = document.createElement('canvas');
++    canvas.width = 1;
++    canvas.height = 1;
++    const pixel = canvas.getContext('2d', { willReadFrequently: true });
++    // Through a pixel of a canvas, as for a theme's backgrounds (`useAppPageArt`).
++    const rgba = (css: string) => {
++      if (!pixel) return null;
++      pixel.clearRect(0, 0, 1, 1);
++      pixel.fillStyle = 'transparent';
++      pixel.fillStyle = css.trim();
++      pixel.fillRect(0, 0, 1, 1);
++      const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
++      return { r, g, b, a: a / 255 };
++    };
++    const fixed = pinOf(box) === 'fixed';
++    /** The box's and its boxes' shades; null where any can't be drawn. */
++    const read = () => {
++      box.setAttribute(READING, '');
++      const boxes: ShadeBox[] = [];
++      let drawable = true;
++      const add = (el: HTMLElement, own: boolean) => {
++        const style = getComputedStyle(el);
++        if (style.display === 'none') return;
++        const rect = el.getBoundingClientRect();
++        if (rect.width <= 0 || rect.height <= 0) return;
++        const layers = layersOf(style, rgba, rect);
++        const listed =
++          style.backgroundImage && style.backgroundImage !== 'none'
++            ? splitTop(style.backgroundImage).length
++            : 0;
++        if (layers.length !== listed || layers.some((l) => l.kind === 'image'))
++          drawable = false;
++        const color = rgba(style.backgroundColor);
++        const mask = maskOfStyle(style);
++        if (mask !== 'none') {
++          // One colour faded by one gradient mask: that gradient, in the colour, each stop as clear
++          // as the mask's is there. Anything else masked can't be drawn.
++          const faded = layersOf(
++            {
++              backgroundImage: mask,
++              backgroundSize: 'auto',
++              backgroundPosition: '0% 0%',
++              backgroundRepeat: 'no-repeat',
++              backgroundAttachment: 'scroll',
++            } as CSSStyleDeclaration,
++            rgba,
++            rect
++          );
++          const size =
++            style.getPropertyValue('mask-size') ||
++            style.getPropertyValue('-webkit-mask-size');
++          const line = faded[0];
++          if (
++            layers.length ||
++            !color ||
++            color.a <= 0 ||
++            faded.length !== 1 ||
++            splitTop(mask).length !== 1 ||
++            line.kind !== 'linear' ||
++            !/^(auto|auto auto|)$/.test(size.trim())
++          ) {
++            drawable = false;
++            return;
++          }
++          layers.push({
++            kind: 'linear',
++            fixed: false,
++            angle: line.angle,
++            stops: line.stops.map((stop) => ({
++              r: color.r,
++              g: color.g,
++              b: color.b,
++              a: color.a * stop.a,
++              at: stop.at,
++            })),
++          });
++        } else if (color && color.a > 0)
++          layers.push({
++            kind: 'linear',
++            fixed: false,
++            angle: 180,
++            stops: [
++              { ...color, at: 0 },
++              { ...color, at: 1 },
++            ],
++          });
++        if (!layers.length) return;
++        if (style.boxShadow !== 'none') drawable = false;
++        // The box's own fade is the trailer's (`on`), which the app follows; its boxes' are a theme's.
++        const opacity =
++          style.visibility === 'hidden'
++            ? 0
++            : own
++              ? 1
++              : Number(style.opacity) || 0;
++        boxes.push({
++          x: rect.x,
++          // On the document, unless the box is pinned to the screen.
++          y: rect.y + (fixed ? 0 : scrollY),
++          width: rect.width,
++          height: rect.height,
++          opacity,
++          layers,
++        });
++      };
++      add(box, true);
++      for (const child of Array.from(box.children))
++        if (child instanceof HTMLElement) add(child, false);
++      const fade = parseFloat(getComputedStyle(box).transitionDuration) || 0;
++      box.removeAttribute(READING);
++      return drawable ? { boxes, fade } : null;
++    };
++    let id = 0;
++    let sent = '';
++    const check = () => {
++      const got = read();
++      const look = {
++        owner,
++        pageWidth: innerWidth,
++        scrolls: !fixed,
++        shown: shownNow.current ? 1 : 0,
++        fade: got?.fade ?? 0,
++        boxes: got?.boxes ?? null,
++      };
++      const now = JSON.stringify(look);
++      if (now === sent) return;
++      sent = now;
++      if (!look.boxes) box.removeAttribute(SHADES);
++      shell.send({ type: 'tvos-shades', id: ++id, ...look });
++    };
++    checkNow.current = check;
++    const unsubscribe = shell.subscribe((m) => {
++      const message = m as unknown as {
++        type: string;
++        owner?: number;
++        id?: number;
++        drawn?: boolean;
++      };
++      if (message.type !== 'tvos-shades' || message.owner !== owner) return;
++      if (message.id !== id) return;
++      if (message.drawn) {
++        if (!box.hasAttribute(SHADES)) box.setAttribute(SHADES, '');
++      } else box.removeAttribute(SHADES);
++    });
++    check();
++    const stopWatching = watchStyles(check);
++    return () => {
++      checkNow.current = null;
++      stopWatching();
++      unsubscribe();
++      box.removeAttribute(SHADES);
++      shell.send({ type: 'tvos-shades', owner, id: ++id, boxes: null });
++    };
++  }, [box, owner]);
++  // Shown and hidden with the trailer, without reading the box again from scratch.
++  React.useEffect(() => {
++    checkNow.current?.();
++  }, [on]);
++}

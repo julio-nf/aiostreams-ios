@@ -1,0 +1,124 @@
+diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
+index 61c9d13..27d8db4 100644
+--- a/packages/web/src/lib/input/focus.ts
++++ b/packages/web/src/lib/input/focus.ts
+@@ -677,6 +677,29 @@ function first(root: Element): HTMLElement | null {
+   return (box && enterAt(box)) ?? el ?? null;
+ }
+ 
++/**
++ * What focus goes to in `root` when the focused element went, as a Play button becoming a Trailers
++ * one: the focusable on screen nearest where it was, centre to centre, a row's height counting
++ * twice a column's width so it keeps to the same row (AIOStreamsTVOS).
++ */
++export function nearestTo(at: DOMRect, root: Element): HTMLElement | null {
++  const x = at.x + at.width / 2;
++  const y = at.y + at.height / 2;
++  let best: HTMLElement | null = null;
++  let bestBy = Infinity;
++  for (const el of root.querySelectorAll<HTMLElement>(FOCUSABLE)) {
++    const r = el.getBoundingClientRect();
++    if (!canFocus(el, r) || !inView(r)) continue;
++    const by =
++      Math.abs(r.x + r.width / 2 - x) + 2 * Math.abs(r.y + r.height / 2 - y);
++    if (by < bestBy) {
++      bestBy = by;
++      best = el;
++    }
++  }
++  return best;
++}
++
+ /** A page header's pickers and buttons, beside its title (components/shell/page.tsx). */
+ const PAGE_ACTIONS = '[data-ui=page-actions]';
+ 
+diff --git a/packages/web/src/lib/input/return.ts b/packages/web/src/lib/input/return.ts
+index 645dc7e..e613b7f 100644
+--- a/packages/web/src/lib/input/return.ts
++++ b/packages/web/src/lib/input/return.ts
+@@ -1,6 +1,6 @@
+ import type { AnyRouter, ParsedLocation } from '@tanstack/react-router';
+ import { usingKeys } from './dispatch';
+-import { focusOn, inOverlay, startOf } from './focus';
++import { focusOn, inOverlay, nearestTo, startOf } from './focus';
+ 
+ interface Spot {
+   row: string | null;
+@@ -78,11 +78,65 @@ export function returnFocus(router: AnyRouter): () => void {
+   let onPage: HTMLElement | null = null;
+   /** Stops watching for a top-right picker the page took the keys from (AIOStreamsTVOS). */
+   let settle = () => {};
++  /*
++   * The focused element, where it was and what it was in (its dialog, else its page), so focus lost
++   * with it, as a details page's Play button gives way to a Trailers one, goes to what is now
++   * nearest that place rather than to nothing, which the next key took to the page's start
++   * (AIOStreamsTVOS). Measured as it was focused and again as each key goes, with how far the page
++   * had scrolled, so the place stays right after the page moves.
++   */
++  let held: {
++    el: HTMLElement;
++    at: DOMRect;
++    scrolled: number;
++    within: Element;
++  } | null = null;
++  const scrolledNow = () => document.scrollingElement?.scrollTop ?? 0;
++  const hold = (el: HTMLElement) => {
++    const within = el.closest('[role=dialog]') ?? el.closest('[data-page]');
++    held = within
++      ? { el, at: el.getBoundingClientRect(), scrolled: scrolledNow(), within }
++      : null;
++  };
+   const track = (e: FocusEvent) => {
+-    if (e.target instanceof HTMLElement && !inOverlay(e.target))
+-      onPage = e.target;
++    if (!(e.target instanceof HTMLElement)) return;
++    if (!inOverlay(e.target)) onPage = e.target;
++    hold(e.target);
+   };
+   document.addEventListener('focusin', track);
++  const remeasure = () => {
++    if (held?.el.isConnected) hold(held.el);
++  };
++  document.addEventListener('keydown', remeasure, true);
++  let lostTimer = 0;
++  const restore = () => {
++    const was = held;
++    if (!was || was.el.isConnected) return;
++    // Looked at once: whatever is decided, later changes to the page don't look again for it.
++    held = null;
++    if (!usingKeys()) return;
++    const active = document.activeElement;
++    // Something took focus meanwhile, as a dialog giving it back to what opened it.
++    if (active && active !== document.body && active !== was.within) return;
++    // Gone with its dialog or page (a closed dialog gives focus back itself, a new page has its start).
++    if (!was.within.isConnected || was.within.closest('[inert]')) return;
++    // The player's controls go as they hide, and come back on what had focus (patch 0022).
++    if (was.within.closest('[data-page=player]')) return;
++    const dy = scrolledNow() - was.scrolled;
++    const at = new DOMRect(was.at.x, was.at.y - dy, was.at.width, was.at.height);
++    const el = nearestTo(at, was.within);
++    if (el) focusOn(el);
++  };
++  // Cheap: it looks only when the focused element has left the page.
++  const watcher = new MutationObserver(() => {
++    if (!held || held.el.isConnected || lostTimer) return;
++    // After the turn React and the dialogs finish theirs in, so what they focus comes first.
++    lostTimer = window.setTimeout(() => {
++      lostTimer = 0;
++      requestAnimationFrame(restore);
++    });
++  });
++  watcher.observe(document.body, { childList: true, subtree: true });
+   const leave = router.subscribe('onBeforeNavigate', ({ fromLocation }) => {
+     if (!fromLocation) return;
+     if (!usingKeys()) spots.delete(keyOf(fromLocation));
+@@ -150,6 +204,9 @@ export function returnFocus(router: AnyRouter): () => void {
+   );
+   return () => {
+     document.removeEventListener('focusin', track);
++    document.removeEventListener('keydown', remeasure, true);
++    watcher.disconnect();
++    clearTimeout(lostTimer);
+     leave();
+     arrive();
+     cancelAnimationFrame(frame);

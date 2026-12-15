@@ -1,0 +1,62 @@
+diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
+index d0014fd..481e2e7 100644
+--- a/packages/web/src/app/settings/player.tsx
++++ b/packages/web/src/app/settings/player.tsx
+@@ -466,6 +466,7 @@ function VideoCard() {
+           onValueChange={setDolbyVision}
+         />
+       )}
++      {shell && appleTv() && dolbyVision && <DolbyVisionFelSwitch />}
+       {(shell ? canUpscale() : webGpu) && (
+         <Switch
+           side="right"
+@@ -566,6 +567,23 @@ function OtherUpscalingSwitch() {
+   );
+ }
+ 
++/**
++ * The Apple TV app's Dolby Vision Profile 7 FEL switch (`settings.video.dolbyVisionFel`, AIOStreamsTVOS).
++ * Shown only under the Dolby Vision switch, which it depends on. In English only, as the help above.
++ */
++function DolbyVisionFelSwitch() {
++  const [fel, setFel] = useSetting(settings.video.dolbyVisionFel);
++  return (
++    <Switch
++      side="right"
++      label="Dolby Vision profile 7 FEL"
++      help="Plays profile 7 videos with a full enhancement layer (some UHD Blu-ray remuxes) with that layer folded into the picture's brightness curves, so a Dolby Vision TV shows more of the disc's detail. Starts and seeks take a little longer."
++      value={fel}
++      onValueChange={setFel}
++    />
++  );
++}
++
+ const videoOutputs = (output: VideoOutput): { label: string; help: string } =>
+   ({
+     mpv: {
+diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
+index 7d08fd5..690edfc 100644
+--- a/packages/web/src/lib/hosts/shell/player.ts
++++ b/packages/web/src/lib/hosts/shell/player.ts
+@@ -571,6 +571,8 @@ export function playerSettings() {
+       objectAudio: audio.objectAudio.read(),
+       objectAudioLayout: audio.objectAudioLayout.read(),
+       upscalingAnime: upscalingAnime(),
++      // Only with Dolby Vision on: the switch is hidden without it, and a stored choice is ignored.
++      dolbyVisionFel: video.dolbyVision.read() && video.dolbyVisionFel.read(),
+     }),
+     ...(android
+       ? {
+diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
+index af6b518..835aabf 100644
+--- a/packages/web/src/lib/settings/index.ts
++++ b/packages/web/src/lib/settings/index.ts
+@@ -767,6 +767,8 @@ export const settings = {
+       'aiostreams-web-video-super-resolution',
+       false
+     ),
++    /** The Apple TV app folds a Dolby Vision profile 7 FEL video's enhancement layer into its curves (AIOStreamsTVOS). */
++    dolbyVisionFel: device<boolean>('aiostreams-web-video-dolby-vision-fel', false),
+     hdrOutput: device<boolean>('aiostreams-web-video-hdr-output', false),
+   },
+   audio: {

@@ -1,0 +1,115 @@
+diff --git a/packages/web/src/app/item/_components/backdrop.tsx b/packages/web/src/app/item/_components/backdrop.tsx
+index e020601..d7eb27c 100644
+--- a/packages/web/src/app/item/_components/backdrop.tsx
++++ b/packages/web/src/app/item/_components/backdrop.tsx
+@@ -3,6 +3,8 @@ import { cn } from '@aiostreams/ui/core/styling';
+ import { BackdropFrame } from '@/components/media/hero';
+ import { useTrailersOn } from '@/features/trailers/preview';
+ import { CachedImage } from '@/components/cached-image';
++import { DrawnWash } from '@/components/drawn-wash';
++import { currentHost } from '@/lib/hosts';
+ 
+ /** Art that arrives within this was never seen missing, so it just appears. */
+ const UNSEEN_MS = 250;
+@@ -51,7 +53,33 @@ export function Backdrop({
+     },
+     [src]
+   );
+-  const image = src && (
++  const fail = () =>
++    setFailed((f) => ({
++      key,
++      count: (f.key === key ? f.count : 0) + 1,
++    }));
++  const image = src && wash && currentHost().tv ? (
++    // A CSS blur is drawn again on each frame the page scrolls, which a TV can't keep up with.
++    <DrawnWash
++      key={src}
++      data-ui="item-backdrop-image"
++      data-wash
++      src={src}
++      onLoad={() =>
++        setArrived((was) =>
++          was?.src === src
++            ? was
++            : { src, late: performance.now() - opened > UNSEEN_MS }
++        )
++      }
++      onError={fail}
++      className={cn(
++        'absolute inset-0 h-full w-full scale-125 object-cover',
++        loaded && arrived.late && 'transition-opacity duration-700',
++        loaded ? 'opacity-50' : 'opacity-0'
++      )}
++    />
++  ) : src && (
+     <CachedImage
+       key={src}
+       ref={held}
+diff --git a/packages/web/src/components/drawn-wash.tsx b/packages/web/src/components/drawn-wash.tsx
+new file mode 100644
+index 0000000..98858f8
+--- /dev/null
++++ b/packages/web/src/components/drawn-wash.tsx
+@@ -0,0 +1,61 @@
++import React from 'react';
++
++/** The size a wash is drawn at, before it's stretched over its box. */
++const WASH_WIDTH = 12;
++const WASH_HEIGHT = 18;
++
++/**
++ * A blurred wash of a picture's colours for a TV: the picture drawn a few
++ * pixels wide on a canvas and stretched, which blurs it as a CSS blur does,
++ * but once. A CSS blur is drawn again on each frame the page, or anything
++ * over it, moves, which a TV can't keep up with.
++ */
++export function DrawnWash({
++  src,
++  className,
++  onLoad,
++  onError,
++  ...rest
++}: {
++  src: string;
++  className: string;
++  onLoad?(): void;
++  onError?(): void;
++} & Omit<
++  React.CanvasHTMLAttributes<HTMLCanvasElement>,
++  'onLoad' | 'onError' | 'className' | 'width' | 'height'
++>) {
++  const canvas = React.useRef<HTMLCanvasElement>(null);
++  const latest = React.useRef({ onLoad, onError });
++  latest.current = { onLoad, onError };
++  React.useEffect(() => {
++    const img = new Image();
++    img.decoding = 'async';
++    img.onload = () => {
++      const ctx = canvas.current?.getContext('2d');
++      if (!ctx) return latest.current.onError?.();
++      ctx.clearRect(0, 0, WASH_WIDTH, WASH_HEIGHT);
++      ctx.imageSmoothingQuality = 'high';
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- a CSS filter
++      if ('filter' in ctx) ctx.filter = 'saturate(1.5)';
++      ctx.drawImage(img, 0, 0, WASH_WIDTH, WASH_HEIGHT);
++      latest.current.onLoad?.();
++    };
++    img.onerror = () => latest.current.onError?.();
++    img.src = src;
++    return () => {
++      img.onload = null;
++      img.onerror = null;
++    };
++  }, [src]);
++  return (
++    <canvas
++      {...rest}
++      ref={canvas}
++      aria-hidden
++      width={WASH_WIDTH}
++      height={WASH_HEIGHT}
++      className={className}
++    />
++  );
++}

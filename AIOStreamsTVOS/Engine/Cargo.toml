@@ -1,0 +1,28 @@
+[package]
+name = "aiostreams-engine-tvos"
+description = "AIOStreams' torrent and usenet engine for the Apple TV app: its host crate behind C functions"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+name = "aio_engine"
+# Linked into the app through Packages/AIOEngine's xcframework (scripts/build-engine.sh).
+crate-type = ["staticlib"]
+
+[dependencies]
+# The release the Android and desktop apps run (their Cargo.toml files in AIOStreams at the web pin),
+# v1.2.11, checked out with Engine/patches applied by scripts/build-engine.sh, which pins the tag and
+# its commit. The whole engine comes from the checkout: a [patch] of one crate alone would bring a
+# second copy of the crates it shares with host, whose types then wouldn't match.
+host = { path = "vendor/engine/crates/host" }
+log = { version = "0.4", features = ["std"] }
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+# A panic unwinds, so src/lib.rs can catch it before it reaches the app: with abort, any panic in
+# the engine would end the app.
+panic = "unwind"

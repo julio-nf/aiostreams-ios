@@ -1,0 +1,59 @@
+diff --git a/packages/web/src/lib/cache/index.ts b/packages/web/src/lib/cache/index.ts
+index 637171f..1f112a1 100644
+--- a/packages/web/src/lib/cache/index.ts
++++ b/packages/web/src/lib/cache/index.ts
+@@ -28,6 +28,8 @@ declare module '@tanstack/react-query' {
+       cache?: CacheCategory;
+       /** False for an answer that isn't saved. */
+       keep?: (data: unknown) => boolean;
++      /** What of an answer is saved, where not all of it. */
++      saved?: (data: unknown) => unknown;
+     };
+   }
+ }
+@@ -139,7 +141,8 @@ export async function persister(
+   const shown = query.state;
+   const save = (data: unknown) => {
+     if (query.meta?.keep?.(data) === false) return;
+-    void writeQuery({ id: query.queryHash, category, scope }, Date.now(), data)
++    const kept = query.meta?.saved ? query.meta.saved(data) : data;
++    void writeQuery({ id: query.queryHash, category, scope }, Date.now(), kept)
+       .then(schedulePrune)
+       .catch(() => undefined);
+   };
+diff --git a/packages/web/src/lib/jellyfin/queries.ts b/packages/web/src/lib/jellyfin/queries.ts
+index 252371e..92f1993 100644
+--- a/packages/web/src/lib/jellyfin/queries.ts
++++ b/packages/web/src/lib/jellyfin/queries.ts
+@@ -27,6 +27,22 @@ const FIRST_PAGE = 20;
+ /** Jellyfin's sort for what was added last. */
+ export const NEWEST = 'DateCreated,SortName';
+ 
++/** The pages of a catalog kept on the device, however far it was scrolled. */
++const SAVED_PAGES = 2;
++
++/**
++ * A catalog's first pages, as saved: one scrolled far would otherwise come
++ * back with every page at once, to draw and to fetch again.
++ */
++function firstPages(data: unknown): unknown {
++  const pages = data as { pages?: unknown[]; pageParams?: unknown[] };
++  if (!pages.pages || pages.pages.length <= SAVED_PAGES) return data;
++  return {
++    pages: pages.pages.slice(0, SAVED_PAGES),
++    pageParams: pages.pageParams?.slice(0, SAVED_PAGES) ?? [],
++  };
++}
++
+ /** Every key starts here, so a user switch or sign-out drops them all. */
+ export function useKey() {
+   const { client, user } = useSession();
+@@ -190,7 +206,7 @@ export function useItemPages(parentId: string, opts: ItemPagesOptions = {}) {
+       opts.sortBy,
+       opts.descending,
+     ],
+-    meta: { cache: 'home' },
++    meta: { cache: 'home', saved: firstPages },
+     initialPageParam: 0,
+     queryFn: ({ pageParam }) =>
+       client.get<BaseItemDtoQueryResult>('/Items', {
