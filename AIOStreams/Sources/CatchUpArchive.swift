@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Such an origin can only be read straight through (AE#958), so a place past what the session
 /// holds is reached by asking for the archive again from a later minute, the way IPTV players
-/// seek in catch-up.
+/// seek in catch-up. Known by its address alone, as on the Apple TV (`Timeshift`).
 struct CatchUpArchive {
     private enum Shape {
         /// Up to and including `/timeshift/{user}/{pass}/`, and from the `/` after the start.
@@ -20,7 +20,8 @@ struct CatchUpArchive {
     private let shape: Shape
     /// The start the address names, in the provider's own clock (kept as UTC, only ever shifted).
     private let start: Date
-    /// The programme's whole length, in seconds.
+    /// The programme's whole length, in seconds: the minutes the address asks for, which is what the
+    /// panel sends, or where it names none the page's length.
     let length: Double
 
     private static let pattern = try! NSRegularExpression(
@@ -35,17 +36,20 @@ struct CatchUpArchive {
         return format
     }()
 
+    /// - Parameter length: the programme's length as the page has it, for an address whose minutes
+    ///   can't be read.
     init?(_ address: String, length: Double?) {
-        guard let length, length > 60 else { return nil }
-        self.length = length
         let whole = NSRange(address.startIndex..., in: address)
         if let match = Self.pattern.firstMatch(in: address, range: whole), match.numberOfRanges == 5,
            let head = Range(match.range(at: 1), in: address),
+           let minutes = Range(match.range(at: 2), in: address),
            let start = Range(match.range(at: 3), in: address),
            let tail = Range(match.range(at: 4), in: address),
-           let date = Self.format.date(from: String(address[start])) {
+           let date = Self.format.date(from: String(address[start])),
+           let seconds = Self.length(minutes: Int(address[minutes]), or: length) {
             shape = .path(head: String(address[head]), tail: String(address[tail]))
             self.start = date
+            self.length = seconds
             return
         }
         // The query shape: a start and a duration named in the query, whatever the script is called.
@@ -56,8 +60,18 @@ struct CatchUpArchive {
         guard let startKey, let durationKey,
               let value = items.first(where: { $0.name.lowercased() == startKey })?.value?.removingPercentEncoding,
               let date = Self.format.date(from: value) else { return nil }
+        let minutes = items.first(where: { $0.name.lowercased() == durationKey })?.value?.removingPercentEncoding
+        guard let seconds = Self.length(minutes: minutes.flatMap { Int($0) }, or: length) else { return nil }
         shape = .query(components, start: startKey, duration: durationKey)
         self.start = date
+        self.length = seconds
+    }
+
+    /// The address's minutes as seconds, or the page's length where they can't be read; at least a minute.
+    private static func length(minutes: Int?, or page: Double?) -> Double? {
+        if let minutes, minutes > 0 { return Double(minutes) * 60 }
+        guard let page, page >= 60 else { return nil }
+        return page
     }
 
     /// The whole minute at or before `seconds` into the programme that a reopen can start from,

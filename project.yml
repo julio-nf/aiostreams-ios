@@ -13,7 +13,7 @@ settings:
     MARKETING_VERSION: "0.2.7"
     CURRENT_PROJECT_VERSION: "1"
 packages:
-  # AetherEngine (Mickey's fork, at 7.83.0) with TrueHD Atmos and DTS:X heights and Dolby Vision FEL turned on.
+  # AetherEngine (Mickey's fork, at 7.83.1) with TrueHD Atmos and DTS:X heights and Dolby Vision FEL turned on.
   AetherEngineFeatures:
     path: Packages/AetherEngineFeatures
 targets:

@@ -58,6 +58,8 @@ final class PictureInPicture: NSObject {
     }
 
     var active: Bool { controller?.isPictureInPictureActive == true }
+    /// The window has the video, or is taking it.
+    var takesVideo: Bool { active || starting }
     private var policy: PictureInPicturePolicy {
         PictureInPicturePolicy(supported: AVPictureInPictureController.isPictureInPictureSupported(),
                                hasMedia: channel.hasMedia,

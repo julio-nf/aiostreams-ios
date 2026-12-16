@@ -1,8 +1,23 @@
 diff --git a/packages/web/src/app/live-tv/_components/guide.tsx b/packages/web/src/app/live-tv/_components/guide.tsx
-index 9b72db6..409d556 100644
+index 9b72db6..48de8a9 100644
 --- a/packages/web/src/app/live-tv/_components/guide.tsx
 +++ b/packages/web/src/app/live-tv/_components/guide.tsx
-@@ -14,7 +14,10 @@ import { useOpenItemMenu } from '@/components/media/item-menu';
+@@ -6,15 +6,24 @@ import { useSession } from '@/lib/jellyfin/session';
+ import { posterUrl } from '@/lib/artwork/urls';
+ import { airTime, clockTime } from '@/lib/format';
+ import { move, runAction } from '@/lib/input';
+-import { caughtUp, endOf, startOf } from '@/features/live-tv/live-tv';
++import {
++  caughtUp,
++  endOf,
++  startOf,
++  startsOver,
++} from '@/features/live-tv/live-tv';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+ import { CachedImage } from '@/components/cached-image';
+ import { OVERSCAN, useKeyFocus } from '@/features/live-tv/channel-list';
++import { useTouchPress, type PressPoint } from '@/hooks/use-touch-press';
+ import { useOpenItemMenu } from '@/components/media/item-menu';
  
  const ROW = 64;
  const RULER = 32;
@@ -14,7 +29,7 @@ index 9b72db6..409d556 100644
  const PX_PER_MINUTE = 5;
  const MINUTE = 60_000;
  const DAY = 24 * 60 * MINUTE;
-@@ -59,7 +62,9 @@ export function GuidePlaceholder({ className }: { className?: string }) {
+@@ -59,7 +68,9 @@ export function GuidePlaceholder({ className }: { className?: string }) {
            >
              <span className="w-8 flex-none" />
              <div className="h-10 w-16 flex-none rounded-md bg-white/5" />
@@ -25,7 +40,93 @@ index 9b72db6..409d556 100644
            </div>
            {PLACEHOLDER_ROWS[i % PLACEHOLDER_ROWS.length].map((length, j) => (
              <div
-@@ -500,7 +505,12 @@ const GuideRow = React.memo(function GuideRow({
+@@ -98,6 +109,8 @@ export function Guide({
+   playingId,
+   onFocus,
+   onPlay,
++  onWatchLive,
++  onFromStart,
+   onRange,
+   onLeaveUp,
+   reminded,
+@@ -112,6 +125,10 @@ export function Guide({
+   playingId?: string;
+   onFocus(focus: GuideFocus): void;
+   onPlay(channel: BaseItemDto, programme?: BaseItemDto): void;
++  /** Plays a channel live, offered in a long press's menu (iOS app). */
++  onWatchLive?(channel: BaseItemDto): void;
++  /** Plays a programme on now from its start, offered in a long press's menu (iOS app). */
++  onFromStart?(programme: BaseItemDto): void;
+   onRange(first: number, last: number): void;
+   /** Up from the first row, which the page sends on to what is above. */
+   onLeaveUp(): void;
+@@ -291,6 +308,36 @@ export function Guide({
+     );
+   }
+ 
++  /** The channel's menu, from a right click, a key or a long press; false where there's none to open. */
++  const menuAt = (target: EventTarget, point: PressPoint) => {
++    const at = pointed(target);
++    const channel = channels[at?.row ?? focus.row];
++    if (!channel || !openMenu) return false;
++    // The programme pointed at, or the one the keys are on, from its start where it's on now
++    // and its channel keeps it (iOS app).
++    const programme = at
++      ? programmeAt(schedules.get(channel.Id!), at.at)
++      : focused;
++    const again =
++      onFromStart && startsOver(programme, now) ? programme : undefined;
++    // A key's menu opens below the cell the keys are on, rather than mid-grid (iOS app).
++    const cell = at
++      ? null
++      : scroller.current?.querySelector('[data-ui=guide-cell][data-active]');
++    const box = cell?.getBoundingClientRect();
++    openMenu(
++      {
++        item: channel,
++        ...(onWatchLive && { watchLive: () => onWatchLive(channel) }),
++        ...(again && { fromStart: () => onFromStart!(again) }),
++      },
++      box ? { clientX: box.left + 24, clientY: box.bottom } : point
++    );
++    return true;
++  };
++  // iOS never sends a long press as a right click (iOS app).
++  const press = useTouchPress(menuAt);
++
+   const nowX = now >= dayStart && now < dayEnd ? xOf(now, dayStart) : null;
+   return (
+     <div
+@@ -305,9 +352,11 @@ export function Guide({
+       aria-rowcount={total}
+       // One surface with the sticky channels and times that hide what scrolls under them.
+       className={cn(
+-        'relative overflow-auto overscroll-contain rounded-xl bg-[--background] [scrollbar-width:thin]',
++        'relative select-none overflow-auto overscroll-contain rounded-xl bg-[--background] [scrollbar-width:thin]',
+         className
+       )}
++      // A long press opens the menu, not iOS's text selection and callout.
++      style={{ WebkitTouchCallout: 'none' }}
+       onKeyDown={onKeyDown}
+       onClick={(e) => {
+         const at = pointed(e.target);
+@@ -317,12 +366,10 @@ export function Guide({
+         onPlay(channel, programmeAt(schedules.get(channel.Id!), at.at));
+       }}
+       onContextMenu={(e) => {
+-        const at = pointed(e.target);
+-        const channel = channels[at?.row ?? focus.row];
+-        if (!channel || !openMenu) return;
+-        e.preventDefault();
+-        openMenu({ item: channel }, e);
++        press.cancel();
++        if (menuAt(e.target, e)) e.preventDefault();
+       }}
++      {...press.handlers}
+     >
+       <div className="relative" style={{ width, height: RULER + total * ROW }}>
+         <Ruler dayStart={dayStart} left={left} right={right} />
+@@ -500,7 +547,12 @@ const GuideRow = React.memo(function GuideRow({
                  <span className="absolute end-1 top-1 size-2 rounded-full bg-brand-500" />
                )}
              </div>
@@ -40,7 +141,7 @@ index 9b72db6..409d556 100644
              </span>
            </>
 diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
-index 037dfb6..75d04cb 100644
+index 037dfb6..4a31ac4 100644
 --- a/packages/web/src/app/live-tv/page.tsx
 +++ b/packages/web/src/app/live-tv/page.tsx
 @@ -36,6 +36,7 @@ import { lastVersions } from '@/lib/playback/sources';
@@ -101,7 +202,64 @@ index 037dfb6..75d04cb 100644
    const guideRange = useGuideRange().data;
    const reminders = useReminders();
    const reminded = React.useMemo(
-@@ -501,7 +513,7 @@ export function LiveTvPage({
+@@ -295,7 +307,32 @@ export function LiveTvPage({
+       });
+     else picker.play(channel);
+   };
++  // What plays docked can be a channel's programme played from its start (iOS app), whose
++  // channel is found among the programmes shown, or from the press that started it.
++  const startedFrom = React.useRef(new Map<string, string>());
++  const playingChannelId = React.useMemo(() => {
++    if (!playingId) return undefined;
++    for (const list of schedules.values()) {
++      const found = list.find((p) => p.Id === playingId);
++      if (found?.ChannelId) return found.ChannelId;
++    }
++    return startedFrom.current.get(playingId) ?? playingId;
++  }, [playingId, schedules]);
++  const airingOn = (channel: BaseItemDto) => {
++    const list = schedules.get(channel.Id!);
++    return (list && airingAt(list, now)) ?? channel.CurrentProgram ?? undefined;
++  };
++  // The channel live, or what it's showing now played from its start (iOS app).
++  const watching = (channel: BaseItemDto) =>
++    docked &&
++    !!playingId &&
++    (playingId === channel.Id || playingId === airingOn(channel)?.Id);
+   const watch = (channel: BaseItemDto) => {
++    if (watching(channel)) expandPlayback();
++    else play(channel);
++  };
++  // The menu's Watch live: live even over its programme played from its start (iOS app).
++  const watchLive = (channel: BaseItemDto) => {
+     if (docked && playingId === channel.Id) expandPlayback();
+     else play(channel);
+   };
+@@ -379,6 +416,8 @@ export function LiveTvPage({
+     numbers.type(e.key);
+   };
+   const fromStart = (programme: BaseItemDto) => {
++    if (programme.ChannelId)
++      startedFrom.current.set(programme.Id!, programme.ChannelId);
+     if (canPreview())
+       playDocked({ itemId: programme.Id!, sourceId: '', startMs: 0 });
+     else picker.play(programme);
+@@ -391,8 +430,13 @@ export function LiveTvPage({
+   };
+   // One on now plays its channel, an earlier one from its start where the
+   // channel keeps it, and a later one sets a reminder.
++  // The programme playing goes full screen, as its channel does live (iOS app).
+   const playFromGuide = (channel: BaseItemDto, programme?: BaseItemDto) => {
+-    if (!programme || (startOf(programme) <= now && now < endOf(programme)))
++    if (docked && programme && playingId === programme.Id) expandPlayback();
++    else if (
++      !programme ||
++      (startOf(programme) <= now && now < endOf(programme))
++    )
+       watch(channel);
+     else if (startOf(programme) > now) remind(programme);
+     else if (caughtUp(programme)) fromStart(programme);
+@@ -501,7 +545,7 @@ export function LiveTvPage({
            value={group}
            onChange={chooseGroup}
          />
@@ -110,7 +268,7 @@ index 037dfb6..75d04cb 100644
            <PillTabs
              name="live-view"
              options={[
-@@ -528,14 +540,18 @@ export function LiveTvPage({
+@@ -528,14 +572,18 @@ export function LiveTvPage({
          ref={root}
          data-ui="live-tv"
          data-view="guide"
@@ -131,7 +289,16 @@ index 037dfb6..75d04cb 100644
          >
            {shown ? (
              <ProgrammeDetails
-@@ -560,11 +576,20 @@ export function LiveTvPage({
+@@ -543,7 +591,7 @@ export function LiveTvPage({
+               channel={shown}
+               programme={programme}
+               now={now}
+-              playing={docked && playingId === shown.Id}
++              playing={watching(shown)}
+               onWatch={() => watch(shown)}
+               onFromStart={() => programme && fromStart(programme)}
+               reminded={reminders.has(programme?.Id)}
+@@ -560,11 +608,20 @@ export function LiveTvPage({
              className="h-full w-auto flex-none"
            />
          </div>
@@ -154,7 +321,34 @@ index 037dfb6..75d04cb 100644
                <Guide
                  className="min-h-0 flex-1"
                  channels={channels}
-@@ -622,7 +647,7 @@ export function LiveTvPage({
+@@ -573,9 +630,11 @@ export function LiveTvPage({
+                 dayStart={dayStart}
+                 now={now}
+                 placed={focusFrom}
+-                playingId={playingId}
++                playingId={playingChannelId}
+                 onFocus={(next) => follow(next.row, next.at)}
+                 onPlay={playFromGuide}
++                onWatchLive={watchLive}
++                onFromStart={fromStart}
+                 onRange={onRange}
+                 onLeaveUp={leaveGuideUp}
+                 reminded={reminded}
+@@ -602,10 +661,12 @@ export function LiveTvPage({
+         schedules={schedules}
+         now={now}
+         placed={focusFrom}
+-        playingId={playingId}
++        playingId={playingChannelId}
+         onActive={follow}
+         onLeaveUp={leaveUp}
+         onPlay={watch}
++        onWatchLive={watchLive}
++        onFromStart={fromStart}
+         onRange={onRange}
+       />
+     )
+@@ -622,7 +683,7 @@ export function LiveTvPage({
        {numberShown}
        {header}
        {!wide && docked && (
@@ -163,7 +357,16 @@ index 037dfb6..75d04cb 100644
        )}
        <div className="flex min-h-0 flex-1 gap-8">
          <div
-@@ -663,3 +688,22 @@ export function LiveTvPage({
+@@ -653,7 +714,7 @@ export function LiveTvPage({
+                 channel={shown}
+                 programmes={shownProgrammes}
+                 now={now}
+-                playing={docked && playingId === shown.Id}
++                playing={watching(shown)}
+                 onWatch={() => watch(shown)}
+               />
+             )}
+@@ -663,3 +724,22 @@ export function LiveTvPage({
      </div>
    );
  }
@@ -186,6 +389,58 @@ index 037dfb6..75d04cb 100644
 +    </div>
 +  );
 +}
+diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
+index 2720463..55518de 100644
+--- a/packages/web/src/app/player/page.tsx
++++ b/packages/web/src/app/player/page.tsx
+@@ -450,6 +450,31 @@ function useEnded(item: BaseItemDto, mini: boolean, close?: () => void) {
+   return { stop, onEnded, connect };
+ }
+ 
++/**
++ * A programme that was still on air when it opened, as one played from its start is, goes on to its
++ * channel's live edge when its archive ends, rather than stopping there: the archive plays behind
++ * the channel, and what it reaches is what the channel is showing now. One that had ended before it
++ * opened, an earlier programme watched, stops as it did. Returns whether it went on
++ * (iOS app).
++ */
++function useGoLive(item: BaseItemDto): () => boolean {
++  const opened = React.useRef({ id: item.Id, at: Date.now() });
++  if (opened.current.id !== item.Id)
++    opened.current = { id: item.Id, at: Date.now() };
++  return () => {
++    const channelId = item.ChannelId;
++    const ends = item.EndDate ? Date.parse(item.EndDate) : NaN;
++    if (item.Type !== 'Program' || !channelId || !(opened.current.at < ends))
++      return false;
++    playOn({
++      itemId: channelId,
++      sourceId: lastVersions.get(channelId)?.id ?? '',
++      startMs: 0,
++    });
++    return true;
++  };
++}
++
+ function useSwitchVersion(
+   item: BaseItemDto,
+   source: SourceInfo,
+@@ -929,8 +954,14 @@ function Player({
+       minimise();
+     else stop();
+   };
++  const goLive = useGoLive(item);
++  const latestGoLive = React.useRef(goLive);
++  latestGoLive.current = goLive;
+   const onEnded = React.useCallback(() => {
+-    if (!playlistItemId) return ended.onEnded();
++    if (!playlistItemId) {
++      if (latestGoLive.current()) return;
++      return ended.onEnded();
++    }
+     const state = party.state();
+     const more = !!state && state.queue.length > state.playingIndex + 1;
+     party.request(
 diff --git a/packages/web/src/app/settings/about.tsx b/packages/web/src/app/settings/about.tsx
 index 0e7b0ea..bc6db8e 100644
 --- a/packages/web/src/app/settings/about.tsx
@@ -204,11 +459,14 @@ index 0e7b0ea..bc6db8e 100644
            ],
            ...(shell.player && !shell.mpv
 diff --git a/packages/web/src/app/settings/audio.tsx b/packages/web/src/app/settings/audio.tsx
-index 21efbfa..f8e270c 100644
+index 21efbfa..62c9439 100644
 --- a/packages/web/src/app/settings/audio.tsx
 +++ b/packages/web/src/app/settings/audio.tsx
-@@ -136,7 +136,9 @@ function OutputCard() {
+@@ -134,9 +134,12 @@ function OutputCard() {
+   const [passthrough, setPassthrough] = useSetting(settings.audio.passthrough);
+   const [formats, setFormats] = useSetting(settings.audio.passthroughFormats);
    const [ac3Encode, setAc3Encode] = useSetting(settings.audio.ac3Encode);
++  const [objectAudio, setObjectAudio] = useSetting(settings.audio.objectAudio);
    const info = useShellInfo();
    const layer = useSettingsLayer();
 -  const passing = passthrough !== 'off';
@@ -218,7 +476,24 @@ index 21efbfa..f8e270c 100644
    return (
      <SettingsCard name="output" title={t`Output`} holds="device">
        {!android && !layer && <AudioDeviceSelect />}
-@@ -159,13 +161,15 @@ function OutputCard() {
+@@ -150,6 +153,16 @@ function OutputCard() {
+         value={audioChannels}
+         onValueChange={(v) => setAudioChannels(v as AudioChannels)}
+       />
++      {/* With Channels on Automatic only, as on the Apple TV: a channel cap shapes the sound first (iOS app). */}
++      {ios && audioChannels === 'auto' && (
++        <Switch
++          side="right"
++          label={t`TrueHD Atmos and DTS:X heights`}
++          help={t`Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic.`}
++          value={objectAudio}
++          onValueChange={setObjectAudio}
++        />
++      )}
+       {android ? (
+         <Select
+           label={t`Pass surround audio through`}
+@@ -159,13 +172,15 @@ function OutputCard() {
            onValueChange={(v) => setPassthrough(v as Passthrough)}
          />
        ) : (
@@ -241,16 +516,15 @@ index 21efbfa..f8e270c 100644
        )}
        {passing && (
          <Combobox
-@@ -225,6 +229,8 @@ function AudioDeviceSelect() {
+@@ -225,6 +240,7 @@ function AudioDeviceSelect() {
  function SoundCard() {
    const [boost, setBoost] = useSetting(settings.audio.dialogueBoost);
    const [nightMode, setNightMode] = useSetting(settings.audio.nightMode);
 +  const [binaural, setBinaural] = useSetting(settings.audio.binaural);
-+  const [objectAudio, setObjectAudio] = useSetting(settings.audio.objectAudio);
    const [delay, setDelay] = useSetting(settings.audio.delayMs);
    const delayLabel = audioDelayLabel(delay);
    return (
-@@ -246,6 +252,24 @@ function SoundCard() {
+@@ -246,6 +262,15 @@ function SoundCard() {
          value={nightMode}
          onValueChange={setNightMode}
        />
@@ -261,15 +535,6 @@ index 21efbfa..f8e270c 100644
 +          help={t`Places 5.1, 7.1 and Atmos around you on any headphones instead of folding them to stereo. For headphones only, not speakers.`}
 +          value={binaural}
 +          onValueChange={setBinaural}
-+        />
-+      )}
-+      {currentHost().name === 'ios-app' && (
-+        <Switch
-+          side="right"
-+          label={t`Atmos and DTS:X heights`}
-+          help={t`Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic.`}
-+          value={objectAudio}
-+          onValueChange={setObjectAudio}
 +        />
 +      )}
        <Slider
@@ -325,10 +590,33 @@ index f538848..2c86a25 100644
    );
  }
 diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
-index a094579..b5b3246 100644
+index a094579..8b6f85f 100644
 --- a/packages/web/src/app/settings/player.tsx
 +++ b/packages/web/src/app/settings/player.tsx
-@@ -286,7 +286,8 @@ function PlayerCard() {
+@@ -45,7 +45,9 @@ import {
+   SEEK_STEPS,
+   VOLUME_STEPS,
+   CACHE_SIZES,
++  LIVE_REWIND_MINUTES,
+   type CacheSize,
++  type LiveRewindMinutes,
+   type PlayerBack,
+   type PlayerEngine,
+   type PipWindow,
+@@ -73,9 +75,11 @@ export function PlayerSection() {
+       {!host.play && <PlayerCard />}
+       {!host.play && <StartingCard />}
+       {!host.play && <StreamingCard />}
+-      {android && <LeavingCard />}
++      {/* The iOS app follows both, as the Android app does. */}
++      {(android || host.name === 'ios-app') && <LeavingCard />}
+       <ControlsCard />
+       <VideoCard />
++      {host.name === 'ios-app' && <LiveRewindCard />}
+       {host.name === 'desktop' && (
+         <SettingsCard name="mpv" title="mpv">
+           <SettingsRow
+@@ -286,7 +290,8 @@ function PlayerCard() {
            onValueChange={(v) => setQuality(Number(v))}
          />
        )}
@@ -338,7 +626,84 @@ index a094579..b5b3246 100644
          <Select
            label={t`Cache size`}
            help={t`How much of the video the player holds in memory: ahead, to ride out a slow connection, and behind, to seek back at once. Automatic sizes it from this device's memory.`}
-@@ -424,6 +425,9 @@ function VideoCard() {
+@@ -354,6 +359,31 @@ function LeavingCard() {
+   );
+ }
+ 
++/**
++ * Keeps the brightness set in the player for the next playback (`settings.controls.rememberBrightness`),
++ * as VLC's Save brightness level does. Shown with the brightness swipe on, the player's way to set it
++ * (iOS app).
++ */
++function RememberBrightness() {
++  const [swipe] = useSetting(settings.controls.gesture.brightness);
++  const [remember, setRemember] = useSetting(
++    settings.controls.rememberBrightness
++  );
++  if (!swipe || !matchMedia('(any-pointer: coarse)').matches) return null;
++  return (
++    <Switch
++      side="right"
++      label={t`Remember brightness`}
++      help={t`The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back.`}
++      value={remember}
++      onValueChange={(value) => {
++        setRemember(value);
++        if (!value) settings.controls.brightness.write(-1);
++      }}
++    />
++  );
++}
++
+ function ControlsCard() {
+   const [seekStep, setSeekStep] = useSetting(settings.controls.seekStep);
+   const [volumeStep, setVolumeStep] = useSetting(settings.controls.volumeStep);
+@@ -395,6 +425,7 @@ function ControlsCard() {
+         onValueChange={(v) => setHoldRate(Number(v))}
+       />
+       {!currentHost().tv && <GestureSettings />}
++      {!currentHost().tv && !!currentHost().levels && <RememberBrightness />}
+       <Switch
+         side="right"
+         label={t`Show the time`}
+@@ -413,6 +444,36 @@ function ControlsCard() {
+   );
+ }
+ 
++/**
++ * How far back the iOS app keeps a live channel to rewind into (`settings.video.liveRewind`), kept on
++ * this device, as the space it takes is.
++ */
++function LiveRewindCard() {
++  const [minutes, setMinutes] = useSetting(settings.video.liveRewind);
++  const label = (n: LiveRewindMinutes) =>
++    n === 0
++      ? t`Off`
++      : n === 60
++        ? t`1 hour`
++        : n === 120
++          ? t`2 hours`
++          : t`${n} minutes`;
++  return (
++    <SettingsCard name="live-tv" title={t`Live TV`} holds="local">
++      <Select
++        label={t`Rewind`}
++        help={t`How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to.`}
++        options={LIVE_REWIND_MINUTES.map((n) => ({
++          value: String(n),
++          label: label(n),
++        }))}
++        value={String(minutes)}
++        onValueChange={(v) => setMinutes(Number(v) as LiveRewindMinutes)}
++      />
++    </SettingsCard>
++  );
++}
++
+ function VideoCard() {
+   const host = currentHost();
+   const shell = !!shellHost();
+@@ -424,6 +485,9 @@ function VideoCard() {
      settings.video.hardwareDecoding
    );
    const [dolbyVision, setDolbyVision] = useSetting(settings.video.dolbyVision);
@@ -348,7 +713,7 @@ index a094579..b5b3246 100644
    const [upscaling, setUpscaling] = useSetting(settings.video.upscaling);
    const [superResolution, setSuperResolution] = useSetting(
      settings.video.superResolution
-@@ -463,6 +467,15 @@ function VideoCard() {
+@@ -463,6 +527,15 @@ function VideoCard() {
            onValueChange={setDolbyVision}
          />
        )}
@@ -391,6 +756,73 @@ index ef07f67..98f163e 100644
            onValueChange={(value) => setSurface(value as GlassSurface)}
          />
          {artBackground.length > 0 && surface !== 'solid' && (
+diff --git a/packages/web/src/components/media/item-menu.tsx b/packages/web/src/components/media/item-menu.tsx
+index 968b58d..df675e0 100644
+--- a/packages/web/src/components/media/item-menu.tsx
++++ b/packages/web/src/components/media/item-menu.tsx
+@@ -3,6 +3,7 @@ import { Trans } from '@lingui/react/macro';
+ import React from 'react';
+ import { flushSync } from 'react-dom';
+ import {
++  BiBroadcast,
+   BiCast,
+   BiCheck,
+   BiCheckDouble,
+@@ -16,6 +17,7 @@ import {
+   BiReset,
+   BiShuffle,
+   BiSkipNext,
++  BiSkipPrevious,
+   BiSolidHeart,
+   BiTv,
+ } from 'react-icons/bi';
+@@ -139,6 +141,13 @@ interface MenuTarget {
+   /** Opens the item's details, from a card that has them. */
+   onDetails?: () => void;
+   offerDrop?: boolean;
++  /**
++   * Plays the programme a channel is showing from its start, from the channel's catch-up, where the
++   * live guide or channel list offers it on a long press (iOS app).
++   */
++  fromStart?: () => void;
++  /** Plays the channel live, as a press on it does, offered with `fromStart` (iOS app). */
++  watchLive?: () => void;
+ }
+ 
+ interface Point {
+@@ -269,7 +278,14 @@ export function ItemMenu({
+   );
+ }
+ 
+-function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
++function ItemMenuContent({
++  item,
++  onPage,
++  onDetails,
++  offerDrop,
++  fromStart,
++  watchLive,
++}: MenuTarget) {
+   const setPlayed = useSetPlayed();
+   const setPlayedUpTo = useSetPlayedUpTo();
+   const clearResume = useClearResume();
+@@ -302,6 +318,16 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
+         {onPage ? item.Name : itemTitle(item)}
+       </ContextMenuLabel>
+       {playable && <PlayEntries item={item} />}
++      {watchLive && (
++        <ContextMenuItem data-name="watch-live" onSelect={watchLive}>
++          <BiBroadcast /> <Trans>Watch live</Trans>
++        </ContextMenuItem>
++      )}
++      {fromStart && (
++        <ContextMenuItem data-name="from-start" onSelect={fromStart}>
++          <BiSkipPrevious /> <Trans>Play from the start</Trans>
++        </ContextMenuItem>
++      )}
+       {playable && !channel && (
+         <ContextMenuItem
+           data-name="add-to-playlist"
 diff --git a/packages/web/src/components/shell/glass-surface.tsx b/packages/web/src/components/shell/glass-surface.tsx
 index 577ceba..2a19a78 100644
 --- a/packages/web/src/components/shell/glass-surface.tsx
@@ -691,6 +1123,266 @@ index 9c95cb3..1c7414c 100644
    return stack.map((entry) => (
      <StackPage
        key={entry.id}
+diff --git a/packages/web/src/features/live-tv/channel-list.tsx b/packages/web/src/features/live-tv/channel-list.tsx
+index e200de1..3c4cbf1 100644
+--- a/packages/web/src/features/live-tv/channel-list.tsx
++++ b/packages/web/src/features/live-tv/channel-list.tsx
+@@ -6,10 +6,17 @@ import { useSession } from '@/lib/jellyfin/session';
+ import { posterUrl } from '@/lib/artwork/urls';
+ import { airTime } from '@/lib/format';
+ import { move, runAction } from '@/lib/input';
+-import { airedShare, airingAt, startOf, useSchedules } from './live-tv';
++import {
++  airedShare,
++  airingAt,
++  startOf,
++  startsOver,
++  useSchedules,
++} from './live-tv';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+ import { CachedImage } from '@/components/cached-image';
+ import { useOpenItemMenu } from '@/components/media/item-menu';
++import { useTouchPress, type PressPoint } from '@/hooks/use-touch-press';
+ 
+ export const ROW_HEIGHT = 76;
+ /** Rows drawn past each edge, so a quick scroll shows no gap. */
+@@ -102,6 +109,8 @@ export function ChannelList({
+   playingId,
+   onActive,
+   onPlay,
++  onWatchLive,
++  onFromStart,
+   onRange,
+   onLeaveUp = () => void move('up'),
+   className,
+@@ -115,6 +124,10 @@ export function ChannelList({
+   playingId?: string;
+   onActive?(index: number): void;
+   onPlay(channel: BaseItemDto): void;
++  /** Plays a channel live, offered in a long press's menu (iOS app). */
++  onWatchLive?(channel: BaseItemDto): void;
++  /** Plays a programme on now from its start, offered in a long press's menu (iOS app). */
++  onFromStart?(programme: BaseItemDto): void;
+   onRange(first: number, last: number): void;
+   /** Up from the first row, which goes to what is above where not given. */
+   onLeaveUp?: () => void;
+@@ -238,6 +251,40 @@ export function ChannelList({
+     );
+   }
+ 
++  /** The channel's menu, from a right click, a key or a long press; false where there's none to open. */
++  const menuAt = (target: EventTarget, point: PressPoint) => {
++    const pointed = rowAt(target);
++    const index = pointed < 0 ? active : pointed;
++    const channel = channels[index];
++    if (!channel || !openMenu) return false;
++    go(index);
++    // A key's menu opens beside the active row.
++    const row = scroller.current?.querySelector(`[data-index="${index}"]`);
++    const box = row?.getBoundingClientRect();
++    // A long press's comes as a click mid-list, so any not on a row opens there (iOS app).
++    const at =
++      pointed >= 0 || !box
++        ? point
++        : { clientX: box.left + 24, clientY: box.bottom };
++    // The programme on now, from its start where its channel keeps it (iOS app).
++    const programmes = schedules.get(channel.Id!);
++    const airing =
++      (programmes && airingAt(programmes, now)) ?? channel.CurrentProgram;
++    const again =
++      onFromStart && startsOver(airing ?? undefined, now) ? airing : undefined;
++    openMenu(
++      {
++        item: channel,
++        ...(onWatchLive && { watchLive: () => onWatchLive(channel) }),
++        ...(again && { fromStart: () => onFromStart!(again) }),
++      },
++      at
++    );
++    return true;
++  };
++  // iOS never sends a long press as a right click (iOS app).
++  const press = useTouchPress(menuAt);
++
+   return (
+     <div
+       ref={scroller}
+@@ -250,9 +297,11 @@ export function ChannelList({
+         channels[active] ? `channel-${channels[active].Id}` : undefined
+       }
+       className={cn(
+-        'relative overflow-y-auto overscroll-contain [scrollbar-width:thin]',
++        'relative select-none overflow-y-auto overscroll-contain [scrollbar-width:thin]',
+         className
+       )}
++      // A long press opens the menu, not iOS's text selection and callout.
++      style={{ WebkitTouchCallout: 'none' }}
+       onKeyDown={onKeyDown}
+       onClick={(e) => {
+         const index = rowAt(e.target);
+@@ -262,21 +311,10 @@ export function ChannelList({
+         onPlay(channel);
+       }}
+       onContextMenu={(e) => {
+-        const pointed = rowAt(e.target);
+-        const index = pointed < 0 ? active : pointed;
+-        const channel = channels[index];
+-        if (!channel || !openMenu) return;
+-        e.preventDefault();
+-        go(index);
+-        // A key's menu opens beside the active row.
+-        const row = scroller.current?.querySelector(`[data-index="${index}"]`);
+-        const box = row?.getBoundingClientRect();
+-        const at =
+-          e.clientX || e.clientY || !box
+-            ? e
+-            : { clientX: box.left + 24, clientY: box.bottom };
+-        openMenu({ item: channel }, at);
++        press.cancel();
++        if (menuAt(e.target, e)) e.preventDefault();
+       }}
++      {...press.handlers}
+     >
+       <div className="relative" style={{ height: total * ROW_HEIGHT }}>
+         {rows}
+diff --git a/packages/web/src/features/live-tv/live-tv.ts b/packages/web/src/features/live-tv/live-tv.ts
+index d2c708f..aa635b0 100644
+--- a/packages/web/src/features/live-tv/live-tv.ts
++++ b/packages/web/src/features/live-tv/live-tv.ts
+@@ -244,6 +244,16 @@ export const caughtUp = (p: BaseItemDto | undefined) =>
+   !!(p as { aiostreams?: { catchup?: boolean } } | undefined)?.aiostreams
+     ?.catchup;
+ 
++/**
++ * On now and kept by its channel's catch-up, so it can be watched from its start
++ * as well as live (iOS app).
++ */
++export const startsOver = (
++  p: BaseItemDto | undefined,
++  now: number
++): p is BaseItemDto =>
++  !!p && caughtUp(p) && startOf(p) <= now && now < endOf(p);
++
+ /** The days the server's guide covers, back as far as channels keep programmes. */
+ export function useGuideRange() {
+   const { client } = useSession();
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index 412d6ea..c174d99 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -19,6 +19,7 @@ import { cn } from '@aiostreams/ui/core/styling';
+ import { clock, clockTime, itemSubtitle, itemTitle } from '@/lib/format';
+ import { currentHost } from '@/lib/hosts';
+ import { appBridge } from '@/lib/hosts/shell/bridge';
++import type { Chapter } from '@/lib/playback/chapters';
+ import type { PlayerController } from '@/lib/playback/controller';
+ import { settings, useSetting } from '@/lib/settings';
+ import { delayNotice, syncNotice } from '@/lib/subtitles/delay';
+@@ -72,6 +73,7 @@ import { createLive, useLive, type LiveWriter } from '@/lib/live-value';
+ const IDLE_MS = 5000;
+ const BRIEF_IDLE_MS = 1500;
+ export const NO_SEGMENTS: Segment[] = [];
++const NO_CHAPTERS: Chapter[] = [];
+ 
+ /** Presses closer than this are a held key's repeats. */
+ const HELD_GAP_MS = 250;
+@@ -223,8 +225,11 @@ export function PlayerControls({
+   const [clock] = useSetting(settings.controls.clock);
+   const [burstSeek, seekingTo] = useBurstSeek(player);
+   const [seekPicture, setSeekPicture] = React.useState(true);
++  // A channel the player keeps a rewind window of seeks inside it (iOS app).
++  const rewind = live ? state.liveRange : undefined;
++  const floorMs = rewind?.startMs ?? 0;
+   const seekBy = (deltaMs: number, picture = true) => {
+-    if (live) return;
++    if (live && !rewind) return;
+     setSeekPicture(picture);
+     burstSeek(deltaMs);
+     showSeekFlash(deltaMs);
+@@ -234,6 +239,7 @@ export function PlayerControls({
+   const held = React.useRef({ at: 0, repeats: 0 });
+   const skippedFrom = React.useRef(0);
+   const remoteStep = (deltaMs: number, repeat: boolean) => {
++    if (live && !rewind) return false;
+     const { state, playhead, thumbnails, togglePlay } = latest.current;
+     const now = performance.now();
+     const h = held.current;
+@@ -254,12 +260,13 @@ export function PlayerControls({
+       last?.fromMs ??
+       (state.paused ? playhead.positionMs : skippedFrom.current);
+     const to = Math.max(
+-      0,
++      floorMs,
+       (last?.toMs ?? seekingTo ?? playhead.positionMs) + deltaMs * steps
+     );
++    const endMs = rewind?.endMs ?? state.durationMs;
+     scrubbing.current = {
+       fromMs,
+-      toMs: state.durationMs ? Math.min(state.durationMs, to) : to,
++      toMs: endMs ? Math.min(endMs, to) : to,
+       resume: last ? last.resume : !state.paused,
+     };
+     setScrub(scrubbing.current);
+@@ -412,7 +419,7 @@ export function PlayerControls({
+     // A remote's arrows skip with the controls hidden, and the seek bar's with them up.
+     back: !touch &&
+       !tv &&
+-      !live && {
++      (!live || !!rewind) && {
+         name: 'back',
+         label: plural(stepSeconds, {
+           one: 'Back # second',
+@@ -423,7 +430,7 @@ export function PlayerControls({
+       },
+     forward: !touch &&
+       !tv &&
+-      !live && {
++      (!live || !!rewind) && {
+         name: 'forward',
+         label: plural(stepSeconds, {
+           one: 'Forward # second',
+@@ -679,14 +686,40 @@ export function PlayerControls({
+             feed={strip}
+             atMs={scrub.toMs}
+             stepMs={seekStep * 1000}
+-            durationMs={state.durationMs}
++            startMs={floorMs}
++            fromEnd={!!rewind}
++            durationMs={rewind?.endMs ?? state.durationMs}
+           />
+         )}
+         {channel ? (
+           <LiveBar
+             channel={channel}
+             behindMs={behind.behindMs}
++            behind={behind.behind}
+             onGoLive={behind.goLive}
++            seekBar={
++              rewind && (
++                <SeekBar
++                  playhead={player.playhead}
++                  startMs={rewind.startMs}
++                  fromEnd
++                  durationMs={rewind.endMs}
++                  segments={NO_SEGMENTS}
++                  chapters={NO_CHAPTERS}
++                  previewMs={shownAt}
++                  previewPicture={!strip && (!!scrub || seekPicture)}
++                  handle={touch}
++                  thumbnails={player.thumbnails}
++                  onSeek={player.seek}
++                  onStep={(direction, held) =>
++                    tv
++                      ? remoteStep(direction * seekStep * 1000, held)
++                      : seekBy(direction * seekStep * 1000, false)
++                  }
++                  onTogglePlay={() => endScrub(true) || togglePlay()}
++                />
++              )
++            }
+           />
+         ) : (
+           <>
 diff --git a/packages/web/src/features/player/gestures.ts b/packages/web/src/features/player/gestures.ts
 index ff9c6fb..5f17f39 100644
 --- a/packages/web/src/features/player/gestures.ts
@@ -743,6 +1435,101 @@ index ff9c6fb..5f17f39 100644
          p.swipe = startSwipe(p.side, e.clientY, e.currentTarget.clientHeight);
          p.kind = p.swipe ? 'levels' : 'none';
        } else {
+diff --git a/packages/web/src/features/player/live.tsx b/packages/web/src/features/player/live.tsx
+index d8cb0b5..2ccade8 100644
+--- a/packages/web/src/features/player/live.tsx
++++ b/packages/web/src/features/player/live.tsx
+@@ -19,6 +19,7 @@ import { party } from '@/lib/party/party';
+ import { lastVersions } from '@/lib/playback/sources';
+ import { zapTo } from '@/lib/playback/session';
+ import type { PlayerController } from '@/lib/playback/controller';
++import { usePlayhead } from '@/lib/playback/playhead';
+ import { useRestoreFocus } from '@/lib/input';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+ import { ChannelList, useRowSchedules } from '@/features/live-tv/channel-list';
+@@ -129,29 +130,51 @@ export function useBehindLive(player: PlayerController) {
+     if (reconnecting) join();
+   }, [reconnecting, join]);
+   const now = useNow(1000, pausedAt !== null);
++  // Inside a rewind window, how far the playhead is from its live end, whether a pause or a seek put it there.
++  const range = player.state.liveRange;
++  const atSecond = usePlayhead(
++    player.playhead,
++    (h) => Math.floor(h.positionMs / 1000),
++    !!range
++  );
+   const goLive = () => {
+     join();
+     player.goLive?.();
+   };
+-  return {
+-    behindMs: behindMs + (pausedAt === null ? 0 : Math.max(0, now - pausedAt)),
+-    goLive,
+-  };
++  if (range) {
++    const ms = Math.max(0, range.endMs - atSecond * 1000);
++    return { behindMs: ms, behind: ms >= WINDOW_BEHIND_MS, goLive };
++  }
++  const ms = behindMs + (pausedAt === null ? 0 : Math.max(0, now - pausedAt));
++  return { behindMs: ms, behind: ms >= 1000, goLive };
+ }
+ 
+-/** In place of the seek bar: the programme on now, and how far it has aired. */
++/**
++ * Playing at the live end, the playhead still trails it by a segment or two, so it counts as behind
++ * from this far back (iOS app).
++ */
++const WINDOW_BEHIND_MS = 15_000;
++
++/**
++ * In place of the seek bar: the programme on now, and how far it has aired. A
++ * channel the player keeps a rewind window of shows a seek bar over that window
++ * in place of the programme's progress (`seekBar`).
++ */
+ export function LiveBar({
+   channel,
+   behindMs,
++  behind,
+   onGoLive,
++  seekBar,
+ }: {
+   channel: LiveChannel;
+   behindMs: number;
++  behind: boolean;
+   onGoLive(): void;
++  seekBar?: React.ReactNode;
+ }) {
+   const now = useNow();
+   const { programme } = channel;
+-  const behind = behindMs >= 1000;
+   const from = programme?.StartDate ? airTime(programme.StartDate) : null;
+   const to = programme?.EndDate ? airTime(programme.EndDate) : null;
+   return (
+@@ -204,14 +227,16 @@ export function LiveBar({
+           </span>
+         )}
+       </div>
+-      <div className="h-1 overflow-hidden rounded-full bg-white/20">
+-        <div
+-          className="h-full bg-white"
+-          style={{
+-            width: `${programme ? airedShare(programme, now) * 100 : 100}%`,
+-          }}
+-        />
+-      </div>
++      {seekBar ?? (
++        <div className="h-1 overflow-hidden rounded-full bg-white/20">
++          <div
++            className="h-full bg-white"
++            style={{
++              width: `${programme ? airedShare(programme, now) * 100 : 100}%`,
++            }}
++          />
++        </div>
++      )}
+     </div>
+   );
+ }
 diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
 index 14ceaa8..c3eac41 100644
 --- a/packages/web/src/features/player/options.tsx
@@ -757,6 +1544,148 @@ index 14ceaa8..c3eac41 100644
          <ControlButton
            name="fullscreen"
            label={state.fullscreen ? t`Exit full screen` : t`Full screen`}
+diff --git a/packages/web/src/features/player/scrub-strip.tsx b/packages/web/src/features/player/scrub-strip.tsx
+index 6b84a76..944ed81 100644
+--- a/packages/web/src/features/player/scrub-strip.tsx
++++ b/packages/web/src/features/player/scrub-strip.tsx
+@@ -15,11 +15,16 @@ export function ScrubStrip({
+   feed,
+   atMs,
+   stepMs,
++  startMs = 0,
++  fromEnd = false,
+   durationMs,
+ }: {
+   feed: ThumbnailFeed;
+   atMs: number;
+   stepMs: number;
++  /** A live channel's rewind window, as the seek bar's (iOS app). */
++  startMs?: number;
++  fromEnd?: boolean;
+   durationMs: number;
+ }) {
+   const half = (TILES - 1) / 2;
+@@ -27,7 +32,12 @@ export function ScrubStrip({
+     { length: TILES },
+     (_, i) => atMs + (i - half) * stepMs
+   );
+-  const inside = (ms: number) => ms >= 0 && (!durationMs || ms <= durationMs);
++  const inside = (ms: number) =>
++    ms >= startMs && (!durationMs || ms <= durationMs);
++  const label = (ms: number) =>
++    fromEnd
++      ? `-${clock(Math.max(0, durationMs - ms))}`
++      : clock(Math.max(0, ms));
+   const wanted = positions.filter(inside).join(',');
+   React.useEffect(
+     () => feed.wantRow(wanted.split(',').map(Number), atMs),
+@@ -104,7 +114,7 @@ export function ScrubStrip({
+                   picked ? 'text-white' : 'text-gray-400'
+                 )}
+               >
+-                {clock(Math.max(0, ms))}
++                {label(ms)}
+               </span>
+             </div>
+           );
+diff --git a/packages/web/src/features/player/seek-bar.tsx b/packages/web/src/features/player/seek-bar.tsx
+index 96bbc13..a34e0ba 100644
+--- a/packages/web/src/features/player/seek-bar.tsx
++++ b/packages/web/src/features/player/seek-bar.tsx
+@@ -19,6 +19,8 @@ export const arrowDirection = (key: string) =>
+ 
+ export function SeekBar({
+   playhead,
++  startMs = 0,
++  fromEnd = false,
+   durationMs,
+   segments,
+   chapters,
+@@ -31,6 +33,13 @@ export function SeekBar({
+   onTogglePlay,
+ }: {
+   playhead: Playhead;
++  /**
++   * Where the bar starts, for a live channel's rewind window, which then runs to its live end at
++   * `durationMs` and names times by how far behind it they are (iOS app).
++   */
++  startMs?: number;
++  /** Times are named by how far before `durationMs` they are. */
++  fromEnd?: boolean;
+   durationMs: number;
+   segments: Segment[];
+   chapters: Chapter[];
+@@ -51,14 +60,20 @@ export function SeekBar({
+   const bar = React.useRef<HTMLDivElement>(null);
+   const [hover, setHover] = React.useState<number | null>(null);
+   const [drag, setDrag] = React.useState<number | null>(null);
++  const span = durationMs - startMs;
+   const at = (clientX: number) => {
+     const rect = bar.current?.getBoundingClientRect();
+-    if (!rect || !durationMs) return 0;
++    if (!rect || span <= 0) return startMs;
+     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+-    return ratio * durationMs;
++    return startMs + ratio * span;
+   };
+-  const percent = (ms: number) =>
+-    durationMs ? `${Math.min(100, (ms / durationMs) * 100)}%` : '0%';
++  /** A length, as a share of the bar. */
++  const share = (ms: number) =>
++    span > 0 ? `${Math.min(100, Math.max(0, (ms / span) * 100))}%` : '0%';
++  /** A position, as a share of the bar from its start. */
++  const percent = (ms: number) => share(ms - startMs);
++  const label = (ms: number) =>
++    fromEnd ? `-${clock(Math.max(0, durationMs - ms))}` : clock(ms);
+   const shown = drag ?? previewMs ?? positionMs;
+   const previewPeek = previewPicture ? previewMs : null;
+   // A skip lands about when its picture does, so the picture outlasts it.
+@@ -82,10 +97,10 @@ export function SeekBar({
+       ref={bar}
+       role="slider"
+       aria-label={t`Seek`}
+-      aria-valuemin={0}
++      aria-valuemin={Math.round(startMs / 1000)}
+       aria-valuemax={Math.round(durationMs / 1000)}
+       aria-valuenow={Math.round(shown / 1000)}
+-      aria-valuetext={clock(shown)}
++      aria-valuetext={label(shown)}
+       tabIndex={0}
+       data-ui="seek-bar"
+       // A timeline runs left to right in every language.
+@@ -127,7 +142,7 @@ export function SeekBar({
+             className="absolute inset-y-0 bg-white/30"
+             style={{
+               left: percent(r.startMs),
+-              width: percent(r.endMs - r.startMs),
++              width: share(r.endMs - Math.max(r.startMs, startMs)),
+             }}
+           />
+         ))}
+@@ -139,7 +154,7 @@ export function SeekBar({
+             className="absolute inset-y-0 bg-amber-300/60"
+             style={{
+               left: percent(s.startMs),
+-              width: percent(s.endMs - s.startMs),
++              width: share(s.endMs - s.startMs),
+             }}
+           />
+         ))}
+@@ -192,11 +207,12 @@ export function SeekBar({
+               className="w-full rounded-md bg-black shadow-lg ring-1 ring-white/15"
+             />
+           )}
+-          {hover !== null && (
++          {/* A remote's skips over a live channel's window name how far behind live the picture is. */}
++          {(hover !== null || fromEnd) && (
+             <span className="rounded-md bg-black/80 px-2 py-1 text-xs tabular-nums">
+               {segments.find((s) => peekMs >= s.startMs && peekMs < s.endMs)
+                 ?.type ?? chapters[chapterAt(chapters, peekMs)]?.title}{' '}
+-              {clock(peekMs)}
++              {label(peekMs)}
+             </span>
+           )}
+         </div>
 diff --git a/packages/web/src/features/versions/version-picker.tsx b/packages/web/src/features/versions/version-picker.tsx
 index 6c161cc..d5c8fc9 100644
 --- a/packages/web/src/features/versions/version-picker.tsx
@@ -781,6 +1710,80 @@ index 6c161cc..d5c8fc9 100644
    }, [item.data, picker, playlist]);
    return null;
  }
+diff --git a/packages/web/src/hooks/use-touch-press.ts b/packages/web/src/hooks/use-touch-press.ts
+new file mode 100644
+index 0000000..69686f1
+--- /dev/null
++++ b/packages/web/src/hooks/use-touch-press.ts
+@@ -0,0 +1,68 @@
++import React from 'react';
++
++/** How long a finger rests before a press opens the menu, as on a card (`card-preview.tsx`). */
++const PRESS_MS = 700;
++/** A finger that moves further than this scrolls rather than presses. */
++const SLOP_PX = 10;
++
++export interface PressPoint {
++  clientX: number;
++  clientY: number;
++}
++
++/**
++ * A long press on a touch screen, for a list that opens its menu on a right
++ * click: iOS never sends a long press as one (iOS app). Runs `onPress` with
++ * what was pressed and where, and swallows the click the lifted finger may
++ * send after it. `cancel` drops a press under way, for a right click that does
++ * come, so the menu opens once.
++ */
++export function useTouchPress(
++  onPress: (target: Element, at: PressPoint) => void
++) {
++  const timer = React.useRef<number | undefined>(undefined);
++  const from = React.useRef<{ x: number; y: number } | null>(null);
++  const pressed = React.useRef(false);
++  const latest = React.useRef(onPress);
++  latest.current = onPress;
++  React.useEffect(() => () => window.clearTimeout(timer.current), []);
++  const cancel = () => {
++    window.clearTimeout(timer.current);
++    from.current = null;
++  };
++  return {
++    cancel,
++    handlers: {
++      onPointerDown: (e: React.PointerEvent) => {
++        pressed.current = false;
++        if (e.pointerType === 'mouse') return;
++        cancel();
++        const target = e.target;
++        const at = { clientX: e.clientX, clientY: e.clientY };
++        from.current = { x: e.clientX, y: e.clientY };
++        timer.current = window.setTimeout(() => {
++          from.current = null;
++          if (!(target instanceof Element) || !target.isConnected) return;
++          pressed.current = true;
++          latest.current(target, at);
++        }, PRESS_MS);
++      },
++      onPointerMove: (e: React.PointerEvent) => {
++        const start = from.current;
++        if (
++          start &&
++          Math.hypot(e.clientX - start.x, e.clientY - start.y) > SLOP_PX
++        )
++          cancel();
++      },
++      onPointerUp: cancel,
++      onPointerCancel: cancel,
++      onClickCapture: (e: React.MouseEvent) => {
++        if (!pressed.current) return;
++        pressed.current = false;
++        e.preventDefault();
++        e.stopPropagation();
++      },
++    },
++  };
++}
 diff --git a/packages/web/src/lib/artwork/shrink.ts b/packages/web/src/lib/artwork/shrink.ts
 index e16a28a..8e724dc 100644
 --- a/packages/web/src/lib/artwork/shrink.ts
@@ -968,10 +1971,19 @@ index d489b66..126c813 100644
    levels?: {
      read(): Promise<{ volume: number; brightness: number }>;
 diff --git a/packages/web/src/lib/hosts/shell/bridge.ts b/packages/web/src/lib/hosts/shell/bridge.ts
-index d5d6f40..4335c14 100644
+index d5d6f40..d1e821b 100644
 --- a/packages/web/src/lib/hosts/shell/bridge.ts
 +++ b/packages/web/src/lib/hosts/shell/bridge.ts
-@@ -97,7 +97,11 @@ export type ShellMessage =
+@@ -54,6 +54,8 @@ export type ShellMessage =
+       subtitle?: string | null;
+       fullscreen?: boolean;
+       passthrough?: boolean;
++      /** A live source's rewind window, on the position's axis; null while it keeps none (the iOS app). */
++      liveRange?: TimeRange | null;
+       external?: boolean;
+     }
+   | { type: 'player-tracks'; tracks: AppTrack[]; external?: boolean }
+@@ -97,7 +99,11 @@ export type ShellMessage =
        type: 'audio-devices';
        devices: { name: string; description: string }[] | null;
      }
@@ -984,7 +1996,7 @@ index d5d6f40..4335c14 100644
    | { type: 'pip'; value: boolean }
    /** A tap on the small video, a drag of it starting, where it is as it drags, or where it let go, in the page's pixels. */
    | { type: 'player-frame'; event: 'tap' | 'grabbed' }
-@@ -219,7 +223,7 @@ export type MediaKey =
+@@ -219,7 +225,7 @@ export type MediaKey =
  interface ShellBridge {
    protocol: number;
    version: string;
@@ -993,7 +2005,7 @@ index d5d6f40..4335c14 100644
    platform: string;
    /** The Android app on a TV. */
    tv?: boolean;
-@@ -235,6 +239,12 @@ interface ShellBridge {
+@@ -235,6 +241,12 @@ interface ShellBridge {
    usenet?: boolean;
    /** The app's player opens video files on the device by their path. */
    files?: boolean;
@@ -1127,7 +2139,7 @@ index 0000000..7b72526
 +  },
 +};
 diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
-index e961c7d..8376f58 100644
+index e961c7d..f52a16a 100644
 --- a/packages/web/src/lib/hosts/shell/player.ts
 +++ b/packages/web/src/lib/hosts/shell/player.ts
 @@ -33,6 +33,7 @@ import {
@@ -1170,7 +2182,19 @@ index e961c7d..8376f58 100644
      });
    };
  
-@@ -282,7 +295,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+@@ -220,6 +233,11 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+               ...(m.passthrough !== undefined && {
+                 passthrough: m.passthrough,
+               }),
++              // The window a live channel rewinds in: the seek bar runs to its live end.
++              ...(m.liveRange !== undefined && {
++                liveRange: m.liveRange,
++                ...(m.liveRange && { durationMs: m.liveRange.endMs }),
++              }),
+             });
+             if (idle === undefined || !adopting) return;
+             adopting = false;
+@@ -282,7 +300,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
              });
            }
            case 'fullscreen':
@@ -1181,7 +2205,7 @@ index e961c7d..8376f58 100644
              return;
            case 'error':
              return console.warn(m.message);
-@@ -308,8 +323,11 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+@@ -308,8 +328,11 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
          subtitleDelayMs: next.subtitleDelayMs,
          ...next.volume,
        });
@@ -1195,7 +2219,20 @@ index e961c7d..8376f58 100644
        if (!adopting) load(next, false);
      },
      close() {
-@@ -378,7 +396,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+@@ -350,6 +373,12 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+     },
+     setSubtitleDelay: (subtitleDelayMs) =>
+       send('player-set', { subtitleDelayMs }),
++    // The iOS app keeps what it can of a live channel since it was tuned to (Live TV rewind), and
++    // goes back to its edge in it, as the Apple TV app does.
++    seekToLive:
++      external || currentHost().name !== 'ios-app'
++        ? undefined
++        : () => send('player-live-edge'),
+     skipAhead:
+       external || appBridge()?.platform !== 'android'
+         ? undefined
+@@ -378,7 +407,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
      },
      toggleFullscreen: external
        ? () => send('player-set', { fullscreen: !fullscreen })
@@ -1206,7 +2243,7 @@ index e961c7d..8376f58 100644
      togglePictureInPicture:
        external || !shell.pip ? undefined : () => shell.send({ type: 'pip' }),
      ownText(id) {
-@@ -567,9 +587,15 @@ export function playerSettings() {
+@@ -567,9 +598,17 @@ export function playerSettings() {
      dolbyVision: video.dolbyVision.read(),
      dialogueBoost: audio.dialogueBoost.read(),
      nightMode: audio.nightMode.read(),
@@ -1216,6 +2253,8 @@ index e961c7d..8376f58 100644
      upscaling: upscalingOn(),
 +    ...(currentHost().name === 'ios-app' && {
 +      objectAudio: audio.objectAudio.read(),
++      // How far back a live channel is kept to rewind into, in minutes, 0 for none.
++      liveRewindMinutes: video.liveRewind.read(),
 +      // Only with Dolby Vision on: the switch is hidden without it, and a stored choice is ignored.
 +      dolbyVisionFel: video.dolbyVision.read() && video.dolbyVisionFel.read(),
 +    }),
@@ -1285,14 +2324,71 @@ index a44eb51..6cfe8d1 100644
          this.seekLead = Math.round(this.seekLead * 0.7 + took * 0.3);
        this.seekStartedAt = null;
      }
+diff --git a/packages/web/src/lib/playback/brightness.ts b/packages/web/src/lib/playback/brightness.ts
+index 9771af2..f25ed5d 100644
+--- a/packages/web/src/lib/playback/brightness.ts
++++ b/packages/web/src/lib/playback/brightness.ts
+@@ -1,18 +1,38 @@
+ import React from 'react';
+ import { currentHost } from '@/lib/hosts';
++import { settings } from '@/lib/settings';
+ import { playbackNow } from './session';
+ 
+ /** Swiped to on the player, it outlasts the titles the playback moves on to. */
+ let held: number | null = null;
+ 
++/** Kept once the swipe settles, rather than at each percent it passes. */
++const KEEP_AFTER_MS = 500;
++let keeping: ReturnType<typeof setTimeout> | undefined;
++
+ export function holdBrightness(value: number): void {
+   held = value;
+   currentHost().levels?.set('brightness', value);
++  // Remembered for the next playback, where the setting asks for it (iOS app).
++  clearTimeout(keeping);
++  keeping = setTimeout(() => {
++    if (settings.controls.rememberBrightness.read())
++      settings.controls.brightness.write(value);
++  }, KEEP_AFTER_MS);
++}
++
++/** The brightness last swiped to, where it's remembered; null where it isn't (iOS app). */
++function remembered(): number | null {
++  if (!settings.controls.rememberBrightness.read()) return null;
++  const value = settings.controls.brightness.read();
++  return value >= 0 ? value : null;
+ }
+ 
+ /** The system's brightness comes back while the player is small, and for good once the playback closes. */
+ export function usePlaybackBrightness(full: boolean): void {
+   React.useEffect(() => {
++    // A playback opens at the brightness last swiped to, where it's remembered (iOS app).
++    if (held === null && full && currentHost().levels) held = remembered();
+     if (held === null) return;
+     const levels = currentHost().levels;
+     if (full) levels?.set('brightness', held);
 diff --git a/packages/web/src/lib/playback/controller.ts b/packages/web/src/lib/playback/controller.ts
-index 88821a9..63885cc 100644
+index 88821a9..cb75584 100644
 --- a/packages/web/src/lib/playback/controller.ts
 +++ b/packages/web/src/lib/playback/controller.ts
-@@ -56,6 +56,11 @@ export interface PlayerState {
+@@ -7,7 +7,7 @@ import type { SubtitleStyle, VideoFit } from '@/lib/settings';
+ import type { SubtitleLine } from '@/lib/subtitles/cues';
+ import { subtitleType, type SubtitleFacts } from '@/lib/subtitles/tracks';
+ import { tagName } from '@/lib/languages';
+-import type { Playhead } from './playhead';
++import type { Playhead, TimeRange } from './playhead';
+ import type { Open, ThumbnailFeed } from './thumbnails';
+ import type { PlannedSkip, StatsRow, VideoFrame } from './engine';
+ import type { PlaybackPrefs } from '@/lib/jellyfin/user-config';
+@@ -56,6 +56,16 @@ export interface PlayerState {
    stream?: { playSessionId: string | null; liveStreamId?: string };
    /** In the engine's own picture-in-picture window, not on the page. */
    pictureInPicture?: boolean;
++  /**
++   * A live source's rewind window, where the player keeps one: it seeks inside it, and
++   * `durationMs` is its live end (iOS app).
++   */
++  liveRange?: TimeRange | null;
 +  /**
 +   * Full screen holds the screen to landscape, which the full screen button lets go of and takes
 +   * back (the iOS app on an iPhone, where the player fills the screen either way); absent elsewhere.
@@ -1302,17 +2398,27 @@ index 88821a9..63885cc 100644
  
  /** What some players add to what a browser's video can do. */
 diff --git a/packages/web/src/lib/playback/engine.ts b/packages/web/src/lib/playback/engine.ts
-index 29010aa..93d9233 100644
+index 29010aa..b886cea 100644
 --- a/packages/web/src/lib/playback/engine.ts
 +++ b/packages/web/src/lib/playback/engine.ts
-@@ -88,6 +88,7 @@ export type EngineState = Partial<
+@@ -88,6 +88,8 @@ export type EngineState = Partial<
      | 'passthrough'
      | 'stream'
      | 'pictureInPicture'
++    | 'liveRange'
 +    | 'rotation'
    >
  >;
  
+@@ -174,6 +176,8 @@ export interface PlayerEngine {
+   /** The server's subtitles once more arrive, those it opened with first. */
+   setSubtitles(subtitles: ServerSubtitle[]): void;
+   setSubtitleDelay?(ms: number): void;
++  /** Back to a live source's edge inside its rewind window (`liveRange`), without opening it again. */
++  seekToLive?(): void;
+   /** Stretches the page skips, which a player fetching ahead can leave out, or offers to, which it can fetch past early. */
+   skipAhead?(skips: PlannedSkip[]): void;
+   setStyle?(style: EngineStyle): void;
 diff --git a/packages/web/src/lib/playback/external-return.ts b/packages/web/src/lib/playback/external-return.ts
 index 87b072f..7914712 100644
 --- a/packages/web/src/lib/playback/external-return.ts
@@ -1419,11 +2525,58 @@ index 7327aaa..27aa262 100644
        if (stopped) return address.revoke();
        addresses.push(address);
        kept = new Map(kept).set(ms, { ...thumbnail, src: address.src });
+diff --git a/packages/web/src/lib/playback/use-player.ts b/packages/web/src/lib/playback/use-player.ts
+index 1cc1a4c..6a5b018 100644
+--- a/packages/web/src/lib/playback/use-player.ts
++++ b/packages/web/src/lib/playback/use-player.ts
+@@ -510,11 +510,13 @@ export function usePlayer(
+   React.useEffect(() => {
+     const read = engine.thumbnails;
+     // A live stream has no seek bar, and opening it again can take the
+-    // provider's only connection from the player.
++    // provider's only connection from the player. The iOS app's live channels
++    // have one over their rewind window, and it draws their pictures from
++    // what it keeps of them, with no second connection (iOS app).
+     if (
+       (!pictures && !read) ||
+       !thumbnailsOn ||
+-      liveSource ||
++      (liveSource && !engine.seekToLive) ||
+       opts.thumbnails === false
+     )
+       return;
+@@ -634,6 +636,14 @@ export function usePlayer(
+     sound: engine.sound,
+     fit: engine.fits,
+     retry,
+-    goLive: liveSource ? reopen : undefined,
++    // Inside a rewind window the player goes back to its edge; without one the source opens again there.
++    goLive: liveSource
++      ? () => {
++          if (live.current.liveRange && engine.seekToLive) {
++            engine.seekToLive();
++            if (live.current.paused) engine.setPaused(false);
++          } else reopen();
++        }
++      : undefined,
+   };
+ }
 diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
-index c5c15db..61c9366 100644
+index c5c15db..5bcb4b6 100644
 --- a/packages/web/src/lib/settings/index.ts
 +++ b/packages/web/src/lib/settings/index.ts
-@@ -446,6 +446,8 @@ const discord = record(DISCORD_EVENTS, (event) =>
+@@ -276,6 +276,10 @@ export const PARTY_REACTIONS = ['👍', '😂', '😮', '😢', '❤️', '🔥'
+ export const CACHE_SIZES = ['auto', '128', '256', '512', '1000'] as const;
+ export type CacheSize = (typeof CACHE_SIZES)[number];
+ 
++/** How far back the iOS app keeps a live channel to rewind into, in minutes; 0 keeps none. */
++export const LIVE_REWIND_MINUTES = [0, 15, 30, 60, 120] as const;
++export type LiveRewindMinutes = (typeof LIVE_REWIND_MINUTES)[number];
++
+ export const onPhone = () =>
+   appBridge()?.platform === 'android' && !appBridge()?.tv;
+ 
+@@ -446,6 +450,8 @@ const discord = record(DISCORD_EVENTS, (event) =>
   */
  export const settings = {
    interface: {
@@ -1432,19 +2585,57 @@ index c5c15db..61c9366 100644
      /** A catalog's locale, or `auto` for the system's language. */
      language: synced<string>(
        'language',
-@@ -823,6 +825,11 @@ export const settings = {
+@@ -703,6 +709,22 @@ export const settings = {
+     shortcuts: deviceLists('aiostreams-web-controls-shortcuts', [
+       'aiostreams-web-shortcuts',
+     ]),
++    /**
++     * The brightness swiped to on the player is kept for the next playback, not only this one, and put
++     * back as the player opens (iOS app).
++     */
++    rememberBrightness: device<boolean>(
++      'aiostreams-web-controls-remember-brightness',
++      false
++    ),
++    /** The brightness last swiped to, 0 to 1, or -1 for none, for `rememberBrightness`; this device's own. */
++    brightness: local(
++      device<number>(
++        'aiostreams-web-controls-brightness',
++        -1,
++        (value) => value === -1 || (value >= 0 && value <= 1)
++      )
++    ),
+     thumbnails: device<boolean>('aiostreams-web-controls-thumbnails', true),
+     timeLeft: device<boolean>('aiostreams-web-controls-time-left', false),
+     clock: device<boolean>('aiostreams-web-controls-clock', true),
+@@ -823,6 +845,26 @@ export const settings = {
        false
      ),
      hdrOutput: device<boolean>('aiostreams-web-video-hdr-output', false),
-+    /** The iOS app folds a Dolby Vision profile 7 FEL video's enhancement layer into its curves. */
++    /**
++     * The iOS app folds a Dolby Vision profile 7 FEL video's enhancement layer into its curves. Off by
++     * default, as on the Apple TV: it lengthens starts and seeks for the few videos that have one.
++     */
 +    dolbyVisionFel: device<boolean>(
 +      'aiostreams-web-video-dolby-vision-fel',
-+      true
++      false
++    ),
++    /**
++     * How far back the iOS app keeps a live channel from when it was tuned to, to rewind and fast
++     * forward in, in minutes, within the space it can spare; 0 keeps none. This device's own, as the
++     * space is. The same key as the Apple TV app's.
++     */
++    liveRewind: local(
++      device<LiveRewindMinutes>(
++        'aiostreams-web-video-live-rewind',
++        30,
++        LIVE_REWIND_MINUTES
++      )
 +    ),
    },
    audio: {
      channels: device<AudioChannels>(
-@@ -864,6 +871,10 @@ export const settings = {
+@@ -864,6 +906,10 @@ export const settings = {
        undefined,
        ['aiostreams-app-night-mode']
      ),
@@ -1456,10 +2647,10 @@ index c5c15db..61c9366 100644
      delayMs: device<number>(
        'aiostreams-web-audio-delay',
 diff --git a/packages/web/src/locales/ar.po b/packages/web/src/locales/ar.po
-index 094299f..5900213 100644
+index 094299f..c142efe 100644
 --- a/packages/web/src/locales/ar.po
 +++ b/packages/web/src/locales/ar.po
-@@ -6507,3 +6507,39 @@ msgstr "سجل مشاهدتك وإجمالياتها."
+@@ -6507,3 +6507,67 @@ msgstr "سجل مشاهدتك وإجمالياتها."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -1477,8 +2668,8 @@ index 094299f..5900213 100644
 +msgstr "تطبيق iOS"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "ارتفاعات Atmos وDTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "ارتفاعات TrueHD Atmos وDTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1499,11 +2690,39 @@ index 094299f..5900213 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "نقرة خفيفة عند اختيار علامة تبويب أو تبديل مفتاح أو الضغط مطولًا، كما في تطبيقات iOS نفسها. تتبع أيضًا إعداد اللمسات في النظام على iPhone."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "ساعة واحدة"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "ساعتان"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} دقيقة"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "إلى أي مدى يمكن إرجاع القناة منذ أن انتقلت إليها. يشغل ذلك مساحة على هذا الجهاز، ربع المساحة الفارغة على الأكثر، لذا قد تحتفظ القناة ذات معدل البت المرتفع أو الجهاز الأكثر امتلاءً بمدة أقل. يسري من القناة التالية التي تنتقل إليها."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "مشاهدة مباشرة"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "تذكر السطوع"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "يفتح المشغّل على السطوع الذي ضبطته فيه آخر مرة، بدلًا من سطوع الشاشة نفسه. ولا يزال الخروج من المشغّل يعيد سطوع الشاشة كما كان."
 diff --git a/packages/web/src/locales/de.po b/packages/web/src/locales/de.po
-index 82a98b9..f6402b5 100644
+index 82a98b9..43f43bb 100644
 --- a/packages/web/src/locales/de.po
 +++ b/packages/web/src/locales/de.po
-@@ -6490,3 +6490,39 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
+@@ -6490,3 +6490,67 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -1521,8 +2740,8 @@ index 82a98b9..f6402b5 100644
 +msgstr "iOS-App"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Höhenkanäle für Atmos und DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Höhenkanäle für TrueHD Atmos und DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1543,11 +2762,39 @@ index 82a98b9..f6402b5 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Ein leichtes Tippen, wenn du einen Tab wählst, einen Schalter umlegst oder lange drückst, wie in den Apps von iOS selbst. Folgt auch der System-Haptik in den Einstellungen des iPhone."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 Stunde"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 Stunden"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} Minuten"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Wie weit sich ein Sender zurückspulen lässt, ab dem Einschalten. Das belegt Platz auf diesem Gerät, höchstens ein Viertel des freien Speichers, daher kann ein Sender mit hoher Bitrate oder ein volleres Gerät weniger behalten. Gilt ab dem nächsten Sender, den du einschaltest."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Live ansehen"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Helligkeit merken"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "Der Player öffnet mit der Helligkeit, die du zuletzt in ihm eingestellt hast, statt mit der des Bildschirms. Beim Verlassen des Players kehrt die Helligkeit des Bildschirms weiterhin zurück."
 diff --git a/packages/web/src/locales/el.po b/packages/web/src/locales/el.po
-index f1e1b4d..660c7ec 100644
+index f1e1b4d..4e64b95 100644
 --- a/packages/web/src/locales/el.po
 +++ b/packages/web/src/locales/el.po
-@@ -6417,3 +6417,39 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
+@@ -6417,3 +6417,67 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Βίντεο YouTube"
@@ -1565,8 +2812,8 @@ index f1e1b4d..660c7ec 100644
 +msgstr "Εφαρμογή iOS"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Κανάλια ύψους Atmos και DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Κανάλια ύψους TrueHD Atmos και DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1587,11 +2834,39 @@ index f1e1b4d..660c7ec 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Ένα ελαφρύ χτύπημα όταν επιλέγεις καρτέλα, αλλάζεις διακόπτη ή πατάς παρατεταμένα, όπως στις εφαρμογές του ίδιου του iOS. Ακολουθεί και την Απτική συστήματος στις ρυθμίσεις του iPhone."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 ώρα"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 ώρες"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} λεπτά"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Πόσο πίσω μπορεί να γυρίσει ένα κανάλι, από τη στιγμή που το συντονίσατε. Καταλαμβάνει χώρο σε αυτή τη συσκευή, το πολύ το ένα τέταρτο του ελεύθερου χώρου, οπότε ένα κανάλι με υψηλό ρυθμό bit ή μια πιο γεμάτη συσκευή μπορεί να κρατήσει λιγότερο. Ισχύει από το επόμενο κανάλι που θα συντονίσετε."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Ζωντανή παρακολούθηση"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Απομνημόνευση φωτεινότητας"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "Η αναπαραγωγή ανοίγει με τη φωτεινότητα που όρισες τελευταία σε αυτήν, αντί για αυτή της οθόνης. Όταν φεύγεις από την αναπαραγωγή, η φωτεινότητα της οθόνης επανέρχεται όπως πριν."
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 99f411f..a8c5f43 100644
+index 99f411f..22a5546 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -6648,3 +6648,39 @@ msgstr "Your watch history and totals."
+@@ -6648,3 +6648,67 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube video"
@@ -1609,8 +2884,8 @@ index 99f411f..a8c5f43 100644
 +msgstr "iOS app"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Atmos and DTS:X heights"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "TrueHD Atmos and DTS:X heights"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1631,11 +2906,39 @@ index 99f411f..a8c5f43 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 hour"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 hours"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} minutes"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Watch live"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Remember brightness"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
 diff --git a/packages/web/src/locales/es.po b/packages/web/src/locales/es.po
-index ad0d3ae..cd89fa5 100644
+index ad0d3ae..72226ff 100644
 --- a/packages/web/src/locales/es.po
 +++ b/packages/web/src/locales/es.po
-@@ -6511,3 +6511,39 @@ msgstr "Tu historial de visualizaciones y totales."
+@@ -6511,3 +6511,67 @@ msgstr "Tu historial de visualizaciones y totales."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -1653,8 +2956,8 @@ index ad0d3ae..cd89fa5 100644
 +msgstr "iOS app"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Alturas de Atmos y DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Alturas de TrueHD Atmos y DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1675,11 +2978,39 @@ index ad0d3ae..cd89fa5 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Un toque suave al elegir una pestaña, cambiar un interruptor o mantener pulsado, como en las apps del propio iOS. También sigue la háptica del sistema en los ajustes del iPhone."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 hora"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 horas"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} minutos"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Hasta dónde se puede rebobinar un canal desde que lo sintonizaste. Ocupa espacio en este dispositivo, como mucho una cuarta parte del espacio libre, así que un canal con una tasa de bits alta o un dispositivo más lleno puede guardar menos. Se aplica a partir del siguiente canal que sintonices."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Ver en directo"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Recordar el brillo"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "El reproductor se abre con el brillo que elegiste en él la última vez, en lugar del de la pantalla. Al salir del reproductor, la pantalla sigue recuperando su brillo."
 diff --git a/packages/web/src/locales/fr.po b/packages/web/src/locales/fr.po
-index 669cd7e..e0f61b4 100644
+index 669cd7e..54c18c5 100644
 --- a/packages/web/src/locales/fr.po
 +++ b/packages/web/src/locales/fr.po
-@@ -6563,3 +6563,39 @@ msgstr "Votre historique de visionnage et totaux."
+@@ -6563,3 +6563,67 @@ msgstr "Votre historique de visionnage et totaux."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -1697,8 +3028,8 @@ index 669cd7e..e0f61b4 100644
 +msgstr "Application iOS"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Hauteurs Atmos et DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Hauteurs TrueHD Atmos et DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1719,11 +3050,39 @@ index 669cd7e..e0f61b4 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Une légère vibration quand vous choisissez un onglet, basculez un interrupteur ou maintenez le doigt appuyé, comme dans les apps d'iOS. Suit aussi les retours haptiques du système dans les réglages de l'iPhone."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 heure"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 heures"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} minutes"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Jusqu’où une chaîne peut être rembobinée, depuis le moment où vous l’avez ouverte. Cela prend de la place sur cet appareil, au plus un quart de l’espace libre, donc une chaîne à débit élevé ou un appareil plus rempli peut en garder moins. S’applique à partir de la prochaine chaîne que vous ouvrez."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Regarder en direct"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Mémoriser la luminosité"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "Le lecteur s’ouvre à la luminosité que vous y avez réglée en dernier, plutôt qu’à celle de l’écran. En quittant le lecteur, l’écran retrouve toujours sa luminosité."
 diff --git a/packages/web/src/locales/id.po b/packages/web/src/locales/id.po
-index 1ee6be3..67aa4d3 100644
+index 1ee6be3..3dd52a7 100644
 --- a/packages/web/src/locales/id.po
 +++ b/packages/web/src/locales/id.po
-@@ -6530,3 +6530,39 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
+@@ -6530,3 +6530,67 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -1741,8 +3100,8 @@ index 1ee6be3..67aa4d3 100644
 +msgstr "Aplikasi iOS"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Ketinggian Atmos dan DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Ketinggian TrueHD Atmos dan DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1763,11 +3122,39 @@ index 1ee6be3..67aa4d3 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Ketukan ringan saat Anda memilih tab, mengubah sakelar, atau menekan lama, seperti di aplikasi bawaan iOS. Juga mengikuti Haptik Sistem di pengaturan iPhone."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 jam"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 jam"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} menit"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Seberapa jauh saluran bisa diputar mundur, sejak Anda membukanya. Ini memakai ruang di perangkat ini, paling banyak seperempat dari ruang kosong, jadi saluran dengan bitrate tinggi atau perangkat yang lebih penuh bisa menyimpan lebih sedikit. Berlaku mulai saluran berikutnya yang Anda buka."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Tonton langsung"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Ingat kecerahan"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "Pemutar terbuka dengan kecerahan yang terakhir Anda atur di dalamnya, bukan kecerahan layar. Keluar dari pemutar tetap mengembalikan kecerahan layar."
 diff --git a/packages/web/src/locales/it.po b/packages/web/src/locales/it.po
-index 6832d7d..d91497a 100644
+index 6832d7d..da360a0 100644
 --- a/packages/web/src/locales/it.po
 +++ b/packages/web/src/locales/it.po
-@@ -6412,3 +6412,39 @@ msgstr "Cronologia di visione e totali."
+@@ -6412,3 +6412,67 @@ msgstr "Cronologia di visione e totali."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -1785,8 +3172,8 @@ index 6832d7d..d91497a 100644
 +msgstr "App iOS"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Altezze Atmos e DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Altezze TrueHD Atmos e DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1807,11 +3194,39 @@ index 6832d7d..d91497a 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Un leggero tocco quando scegli una scheda, attivi un interruttore o tieni premuto, come nelle app di iOS. Segue anche il feedback aptico di sistema nelle impostazioni dell'iPhone."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 ora"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 ore"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} minuti"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Fin dove si può riavvolgere un canale, da quando lo hai sintonizzato. Occupa spazio su questo dispositivo, al massimo un quarto dello spazio libero, quindi un canale con un bitrate alto o un dispositivo più pieno può conservarne meno. Si applica dal prossimo canale che sintonizzi."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Guarda in diretta"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Ricorda la luminosità"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "Il player si apre con la luminosità impostata l’ultima volta al suo interno, invece di quella dello schermo. Uscendo dal player, lo schermo torna comunque alla sua luminosità."
 diff --git a/packages/web/src/locales/ms.po b/packages/web/src/locales/ms.po
-index 6d5004e..3c5bc4f 100644
+index 6d5004e..5582912 100644
 --- a/packages/web/src/locales/ms.po
 +++ b/packages/web/src/locales/ms.po
-@@ -6412,3 +6412,39 @@ msgstr "Sejarah tontonan dan jumlah anda."
+@@ -6412,3 +6412,67 @@ msgstr "Sejarah tontonan dan jumlah anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -1829,8 +3244,8 @@ index 6d5004e..3c5bc4f 100644
 +msgstr "Aplikasi iOS"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Ketinggian Atmos dan DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Ketinggian TrueHD Atmos dan DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1851,11 +3266,39 @@ index 6d5004e..3c5bc4f 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Ketukan ringan apabila anda memilih tab, menukar suis atau tekan lama, seperti dalam apl iOS sendiri. Turut mengikut Haptik Sistem dalam tetapan iPhone."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 jam"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 jam"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} minit"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Sejauh mana saluran boleh diputar balik, sejak anda membukanya. Ia menggunakan ruang pada peranti ini, paling banyak suku daripada ruang kosong, jadi saluran dengan kadar bit tinggi atau peranti yang lebih penuh boleh menyimpan kurang. Berkuat kuasa mulai saluran seterusnya yang anda buka."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Tonton secara langsung"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Ingat kecerahan"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "Pemain dibuka pada kecerahan yang terakhir anda tetapkan di dalamnya, bukan kecerahan skrin. Keluar daripada pemain tetap mengembalikan kecerahan skrin."
 diff --git a/packages/web/src/locales/pl.po b/packages/web/src/locales/pl.po
-index 7aa5658..ea9d580 100644
+index 7aa5658..f888b69 100644
 --- a/packages/web/src/locales/pl.po
 +++ b/packages/web/src/locales/pl.po
-@@ -6417,3 +6417,39 @@ msgstr "Twoja historia oglądania i podsumowania."
+@@ -6417,3 +6417,67 @@ msgstr "Twoja historia oglądania i podsumowania."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Wideo z YouTube"
@@ -1873,8 +3316,8 @@ index 7aa5658..ea9d580 100644
 +msgstr "Aplikacja iOS"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Kanały wysokości Atmos i DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Kanały wysokości TrueHD Atmos i DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1895,11 +3338,39 @@ index 7aa5658..ea9d580 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Lekkie stuknięcie przy wyborze karty, przełączaniu przełącznika lub przytrzymaniu, jak w aplikacjach samego iOS. Uwzględnia też ustawienie haptyki systemu w ustawieniach iPhone'a."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 godzina"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 godziny"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} minut"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Jak daleko można przewinąć kanał, od chwili jego włączenia. Zajmuje to miejsce na tym urządzeniu, najwyżej jedną czwartą wolnego miejsca, więc kanał o wysokiej przepływności lub bardziej zapełnione urządzenie może zachować mniej. Działa od następnego kanału, który włączysz."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Oglądaj na żywo"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Zapamiętaj jasność"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "Odtwarzacz otwiera się z jasnością ostatnio w nim ustawioną, a nie z jasnością ekranu. Wyjście z odtwarzacza nadal przywraca jasność ekranu."
 diff --git a/packages/web/src/locales/pt-BR.po b/packages/web/src/locales/pt-BR.po
-index 313ef47..96c4b95 100644
+index c610f06..b2cbe99 100644
 --- a/packages/web/src/locales/pt-BR.po
 +++ b/packages/web/src/locales/pt-BR.po
-@@ -6417,3 +6417,39 @@ msgstr "Seu histórico de exibição e totais."
+@@ -6412,3 +6412,67 @@ msgstr "Seu histórico de exibição e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -1917,8 +3388,8 @@ index 313ef47..96c4b95 100644
 +msgstr "App iOS"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Alturas de Atmos e DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Alturas de TrueHD Atmos e DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1939,11 +3410,39 @@ index 313ef47..96c4b95 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Um toque leve ao escolher uma aba, alternar um botão ou manter pressionado, como nos próprios apps do iOS. Também segue a opção Tátil do Sistema nos ajustes do iPhone."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 hora"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 horas"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} minutos"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Até onde é possível voltar em um canal, desde que você o sintonizou. Isso ocupa espaço neste dispositivo, no máximo um quarto do espaço livre, então um canal com taxa de bits alta ou um dispositivo mais cheio pode guardar menos. Vale a partir do próximo canal que você sintonizar."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Assistir ao vivo"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Lembrar o brilho"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "O player abre com o brilho que você definiu nele por último, em vez do brilho da tela. Sair do player continua devolvendo o brilho da tela."
 diff --git a/packages/web/src/locales/pt.po b/packages/web/src/locales/pt.po
-index 5379dda..27b5ed4 100644
+index 5379dda..e178601 100644
 --- a/packages/web/src/locales/pt.po
 +++ b/packages/web/src/locales/pt.po
-@@ -6549,3 +6549,39 @@ msgstr "O seu histórico e totais."
+@@ -6549,3 +6549,67 @@ msgstr "O seu histórico e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -1961,8 +3460,8 @@ index 5379dda..27b5ed4 100644
 +msgstr "App iOS"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Alturas de Atmos e DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Alturas de TrueHD Atmos e DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -1983,11 +3482,39 @@ index 5379dda..27b5ed4 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Um toque leve ao escolher um separador, alternar um interruptor ou manter premido, como nas apps do próprio iOS. Segue também a opção Tátil do sistema nas definições do iPhone."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 hora"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 horas"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} minutos"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Até onde se pode recuar num canal, desde que o sintonizou. Ocupa espaço neste dispositivo, no máximo um quarto do espaço livre, por isso um canal com uma taxa de bits elevada ou um dispositivo mais cheio pode guardar menos. Aplica-se a partir do próximo canal que sintonizar."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Ver em direto"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Lembrar o brilho"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "O leitor abre com o brilho que definiu nele por último, em vez do brilho do ecrã. Sair do leitor continua a repor o brilho do ecrã."
 diff --git a/packages/web/src/locales/ro.po b/packages/web/src/locales/ro.po
-index bf57362..a5f67cc 100644
+index bf57362..2636ae4 100644
 --- a/packages/web/src/locales/ro.po
 +++ b/packages/web/src/locales/ro.po
-@@ -6507,3 +6507,39 @@ msgstr "Istoricul tău de vizionare și totalurile."
+@@ -6507,3 +6507,67 @@ msgstr "Istoricul tău de vizionare și totalurile."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -2005,8 +3532,8 @@ index bf57362..a5f67cc 100644
 +msgstr "Aplicația iOS"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Înălțimi Atmos și DTS:X"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "Înălțimi TrueHD Atmos și DTS:X"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -2027,11 +3554,39 @@ index bf57362..a5f67cc 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "O atingere ușoară când alegi o filă, comuți un buton sau ții apăsat, ca în aplicațiile iOS. Urmează și setarea Haptic sistem din configurările iPhone-ului."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 oră"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 ore"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} minute"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Cât de mult poate fi derulat înapoi un canal, de când l-ai deschis. Ocupă spațiu pe acest dispozitiv, cel mult un sfert din spațiul liber, așa că un canal cu o rată de biți mare sau un dispozitiv mai plin poate păstra mai puțin. Se aplică de la următorul canal pe care îl deschizi."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Urmărește în direct"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Ține minte luminozitatea"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "Playerul se deschide la luminozitatea setată ultima dată în el, nu la cea a ecranului. La ieșirea din player, ecranul își recapătă în continuare luminozitatea."
 diff --git a/packages/web/src/locales/tr.po b/packages/web/src/locales/tr.po
-index b8b8694..32985ab 100644
+index b8b8694..d1e70cc 100644
 --- a/packages/web/src/locales/tr.po
 +++ b/packages/web/src/locales/tr.po
-@@ -6559,3 +6559,39 @@ msgstr "İzleme geçmişin ve toplamların."
+@@ -6559,3 +6559,67 @@ msgstr "İzleme geçmişin ve toplamların."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -2049,8 +3604,8 @@ index b8b8694..32985ab 100644
 +msgstr "iOS uygulaması"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Atmos ve DTS:X yükseklikleri"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "TrueHD Atmos ve DTS:X yükseklikleri"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -2071,11 +3626,39 @@ index b8b8694..32985ab 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "Bir sekme seçtiğinizde, bir anahtarı değiştirdiğinizde veya basılı tuttuğunuzda, iOS'un kendi uygulamalarındaki gibi hafif bir dokunuş. iPhone ayarlarındaki Sistem Dokunuşları'nı da izler."
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 saat"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 saat"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} dakika"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "Bir kanalı açtığınız andan itibaren ne kadar geri sarabileceğiniz. Bu cihazda yer kaplar, en fazla boş alanın dörtte biri kadar; bu yüzden yüksek bit hızlı bir kanal veya daha dolu bir cihaz daha az tutabilir. Açacağınız bir sonraki kanaldan itibaren geçerlidir."
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "Canlı izle"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "Parlaklığı hatırla"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "Oynatıcı, ekranın kendi parlaklığı yerine en son onun içinde ayarladığınız parlaklıkla açılır. Oynatıcıdan çıkınca ekranın parlaklığı yine geri gelir."
 diff --git a/packages/web/src/locales/zh-Hans.po b/packages/web/src/locales/zh-Hans.po
-index f881ae2..04aa0cb 100644
+index f881ae2..a287337 100644
 --- a/packages/web/src/locales/zh-Hans.po
 +++ b/packages/web/src/locales/zh-Hans.po
-@@ -6568,3 +6568,39 @@ msgstr "你的观看历史和统计数据。"
+@@ -6568,3 +6568,67 @@ msgstr "你的观看历史和统计数据。"
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -2093,8 +3676,8 @@ index f881ae2..04aa0cb 100644
 +msgstr "iOS 应用"
 +
 +#: src/app/settings/audio.tsx
-+msgid "Atmos and DTS:X heights"
-+msgstr "Atmos 和 DTS:X 高度声道"
++msgid "TrueHD Atmos and DTS:X heights"
++msgstr "TrueHD Atmos 和 DTS:X 高度声道"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Plays TrueHD Atmos and DTS:X with their height channels, as Spatial Audio, instead of as 7.1. Needs iOS 26, with Channels on Automatic."
@@ -2115,6 +3698,34 @@ index f881ae2..04aa0cb 100644
 +#: src/app/settings/interface.tsx
 +msgid "A light tap as you pick a tab, flip a switch or press and hold, as in iOS's own apps. Follows System Haptics in the iPhone's settings too."
 +msgstr "选择标签、切换开关或长按时轻触一下，与 iOS 自带的 App 一致。也会遵循 iPhone 设置中的系统触感。"
++
++#: src/app/settings/player.tsx
++msgid "1 hour"
++msgstr "1 小时"
++
++#: src/app/settings/player.tsx
++msgid "2 hours"
++msgstr "2 小时"
++
++#: src/app/settings/player.tsx
++msgid "{n} minutes"
++msgstr "{n} 分钟"
++
++#: src/app/settings/player.tsx
++msgid "How far back a channel can be rewound, from when you tuned to it. It takes space on this device, a quarter of what is free at most, so a channel with a high bitrate or a fuller device can keep less. Takes effect from the next channel you tune to."
++msgstr "从切换到频道起，频道可以回放多久。这会占用这台设备的空间，最多为可用空间的四分之一，因此码率较高的频道或较满的设备可能保留得更少。从你切换到的下一个频道开始生效。"
++
++#: src/components/media/item-menu.tsx
++msgid "Watch live"
++msgstr "观看直播"
++
++#: src/app/settings/player.tsx
++msgid "Remember brightness"
++msgstr "记住亮度"
++
++#: src/app/settings/player.tsx
++msgid "The player opens at the brightness you last set in it, rather than the screen's own. Leaving the player still puts the screen's brightness back."
++msgstr "播放器以你上次在其中设置的亮度打开，而不是屏幕本身的亮度。离开播放器时，屏幕亮度仍会恢复。"
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
 index 44d50a3..2558214 100644
 --- a/packages/web/src/styles.css

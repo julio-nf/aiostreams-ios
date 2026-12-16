@@ -151,6 +151,11 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
             self?.bridge.send(message)
         }
         player.mediaChanged = { [weak self] in self?.pictureInPicture?.refresh() }
+        player.leavingChanged = { [weak self] on in
+            guard let pip = self?.pictureInPicture, pip.automaticEnabled != on else { return }
+            pip.automaticEnabled = on
+        }
+        player.inPictureInPicture = { [weak self] in self?.pictureInPicture?.takesVideo == true }
         player.statsOverlay = { [weak self] shown in
             guard let self else { return }
             self.stats.show(shown ? self.engine : nil)
