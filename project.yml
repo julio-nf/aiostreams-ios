@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     # Only for a build run from Xcode: scripts/make-ipa.sh sets both from the release tags.
-    MARKETING_VERSION: "0.2.7"
+    MARKETING_VERSION: "1.5.1"
     CURRENT_PROJECT_VERSION: "1"
 packages:
   # AetherEngine (Mickey's fork, at 7.83.1) with TrueHD Atmos and DTS:X heights and Dolby Vision FEL turned on.
