@@ -54,7 +54,7 @@ rustup target add --toolchain "$channel" "${targets[@]}"
 cargo --version
 
 # The app's own floor, for rustc and for the C that ring and others compile (cc reads it too).
-export TVOS_DEPLOYMENT_TARGET=18.0
+export TVOS_DEPLOYMENT_TARGET=17.4
 
 # Cargo ignores a git dependency's own lockfile, so without ours every crate under the engine floats
 # to its newest release on each build. Committed, it holds them; --locked fails rather than change it.

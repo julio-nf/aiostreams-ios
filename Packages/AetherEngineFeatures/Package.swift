@@ -22,18 +22,18 @@ import PackageDescription
 let package = Package(
     name: "AetherEngineFeatures",
     platforms: [
-        .iOS(.v18),
-        .tvOS(.v18),
+        .iOS("17.4"),
+        .tvOS("17.4"),
     ],
     products: [
         .library(name: "AetherEngineFeatures", targets: ["AetherEngineFeatures"]),
     ],
     dependencies: [
         .package(
-            // Mickey's fork, as AIOStreamsTVOS plays through: AetherEngine 7.83.1 with his streaming
-            // and audio fixes (its aiostreams-7.83.1 branch).
+            // Mickey's fork, as AIOStreamsTVOS plays through: upstream AetherEngine after 7.83.1 with his streaming
+            // and audio fixes (its main).
             url: "https://github.com/mickey2266/AetherEngine",
-            revision: "0596e81aa28f93a669f6298daf162e25f361c484",
+            revision: "efe29cc2de9a2c17527a13e80ceefdc597de8d31",
             traits: ["DolbyVisionFelCurves"]
         ),
         // libass, for ASS and SSA subtitles drawn as styled (MIT; libass ISC, with FreeType,

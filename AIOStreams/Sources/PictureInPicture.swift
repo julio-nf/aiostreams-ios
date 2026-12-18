@@ -22,7 +22,28 @@ final class PictureInPicture: NSObject {
     private var wasActive = false
     private var backgrounded = false
     private var manualRequest = false
-    var automaticEnabled = true { didSet { refresh() } }
+    /// An automatic start refused (off under Leaving the app), whose started and stopped callbacks are
+    /// AVKit's alone: no window for the page, no pause as from the window's own close button.
+    private var refusing = false
+    /// A controller kept for the player's button while Picture in Picture is off under Leaving the app:
+    /// from the press until its window closes.
+    private var forButton = false
+    /// The button's wait for a controller just made to become possible, which a newer press or a stop drops.
+    private var buttonWait: Task<Void, Never>?
+    /// iOS has said the button's window is about to open (`willStart`), for `nudgeIfHeld`.
+    private var startHeard = false
+    /// Settings > Player > Leaving the app > Picture in Picture: whether the window opens by itself as
+    /// the app leaves. The player's button opens it either way.
+    /// Kept for the next launch, so it holds before the page has sent it with the first video.
+    var automaticEnabled = UserDefaults.standard.object(forKey: PictureInPicture.automaticKey) as? Bool ?? true {
+        didSet {
+            guard automaticEnabled != oldValue else { return }
+            UserDefaults.standard.set(automaticEnabled, forKey: Self.automaticKey)
+            AppLog.info("pip", "opening by itself on leaving: \(automaticEnabled ? "on" : "off")")
+            refresh()
+        }
+    }
+    private static let automaticKey = "pip.automatic"
     var changed: (Bool) -> Void = { _ in }
     var restore: () -> Void = {}
     var failed: () -> Void = {}
@@ -74,7 +95,22 @@ final class PictureInPicture: NSObject {
                 let p = policy
                 AppLog.warn("pip", "no longer eligible (media \(p.hasMedia), source \(p.sourceAvailable)); closing it")
             }
+            // The video went, and with it whatever the button asked for.
+            forButton = false
+            buttonWait?.cancel()
+            buttonWait = nil
             clear(); return
+        }
+        // Off under Leaving the app, no controller is kept: iOS 27.3 started one by itself on every
+        // swipe home with canStartPictureInPictureAutomaticallyFromInline false, and a stop asked of it
+        // took only once the app came back, so the window stayed up meanwhile. With no controller there's
+        // nothing to start. The player's button makes one as it's pressed (`toggle`).
+        guard automaticEnabled || forButton || active || starting else {
+            if controller != nil {
+                AppLog.info("pip", "no controller kept: off under Leaving the app")
+                clear()
+            }
+            return
         }
         let native = engine.nativePlayerLayer
         let software = native == nil ? engine.softwarePiPSource : nil
@@ -98,11 +134,79 @@ final class PictureInPicture: NSObject {
     func toggle() {
         guard !starting else { return }
         if active { stopForRestore(); return }
+        buttonWait?.cancel()
+        let made = controller == nil
+        forButton = !automaticEnabled
         refresh()
-        guard policy.prepares, let controller, controller.isPictureInPicturePossible else { failed(); return }
+        guard policy.prepares, let controller else { return buttonFailed() }
+        AppLog.info("pip", "button pressed (\(made ? "controller made now" : "controller ready"), "
+            + "possible \(controller.isPictureInPicturePossible))")
+        if controller.isPictureInPicturePossible { return start(controller) }
+        // A controller just made for the button (off under Leaving the app): AVKit finds the window
+        // possible a moment later. Waited for, up to `possibleWait`.
+        AppLog.info("pip", "waiting for the window to be possible")
+        buttonWait = Task { [weak self] in
+            let until = ProcessInfo.processInfo.systemUptime + Self.possibleWait
+            while ProcessInfo.processInfo.systemUptime < until {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard let self, !Task.isCancelled, controller === self.controller else { return }
+                if controller.isPictureInPicturePossible { return self.start(controller) }
+            }
+            guard let self, !Task.isCancelled else { return }
+            AppLog.warn("pip", "the window never became possible")
+            self.buttonFailed()
+        }
+    }
+
+    /// The longest the button waits for a controller just made to become possible.
+    private static let possibleWait: TimeInterval = 3
+
+    private func start(_ controller: AVPictureInPictureController) {
+        buttonWait = nil
         manualRequest = true
+        refusing = false
         starting = true
+        startHeard = false
         controller.startPictureInPicture()
+        nudgeIfHeld(controller)
+    }
+
+    /**
+     * iOS can hold a start asked of a controller made for the press until the app leaves the screen,
+     * and open the window only then (Picture in Picture off under Leaving the app, iOS 27.3: nothing
+     * showed until a swipe home). With nothing heard from iOS after `heldFor`, the app goes to the
+     * Home screen itself, as that swipe would.
+     */
+    private func nudgeIfHeld(_ controller: AVPictureInPictureController) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.heldFor) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, controller === self.controller, self.starting, !self.startHeard,
+                      UIApplication.shared.applicationState == .active else { return }
+                AppLog.info("pip", "iOS held the window with the app in front; to the Home screen")
+                suspendApp()
+            }
+        }
+    }
+
+    /// How long the button waits to hear iOS open the window before leaving the app itself.
+    private static let heldFor: TimeInterval = 1
+
+    /// The button's window didn't open: told to the page, and a controller made for it alone dropped.
+    private func buttonFailed() {
+        buttonWait = nil
+        forButton = false
+        refresh()
+        failed()
+    }
+
+    /// The button's window has closed, or never opened: a controller made for it alone goes, once AVKit
+    /// is done with this callback.
+    private func buttonDone() {
+        guard forButton else { return }
+        forButton = false
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
     }
 
     func stopForRestore() {
@@ -125,6 +229,7 @@ final class PictureInPicture: NSObject {
         restoring = false
         wasActive = false
         manualRequest = false
+        refusing = false
         setActive(false)
     }
 
@@ -142,6 +247,15 @@ final class PictureInPicture: NSObject {
 extension PictureInPicture: @preconcurrency AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
         guard controller === self.controller else { controller.stopPictureInPicture(); return }
+        // Off under Leaving the app, the window doesn't open by itself, whatever AVKit decided: a user
+        // with it off saw it open on every swipe home (iOS 27.3), the flag below false or not.
+        if !manualRequest && !automaticEnabled {
+            AppLog.warn("pip", "an automatic start with it off under Leaving the app (flag \(controller.canStartPictureInPictureAutomaticallyFromInline)); stopped")
+            refusing = true
+            controller.stopPictureInPicture()
+            return
+        }
+        startHeard = true
         AppLog.info("pip", "starting (\(manualRequest ? "button" : "automatic"))")
         starting = true
         restoring = false
@@ -151,6 +265,7 @@ extension PictureInPicture: @preconcurrency AVPictureInPictureControllerDelegate
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
         guard controller === self.controller else { controller.stopPictureInPicture(); return }
+        guard !refusing else { controller.stopPictureInPicture(); return }
         AppLog.info("pip", "started")
         let fromButton = manualRequest
         starting = false
@@ -164,15 +279,28 @@ extension PictureInPicture: @preconcurrency AVPictureInPictureControllerDelegate
 
     /**
      * To the Home screen once the window shows, as pressing Home would (`suspendApp`), so the window
-     * floats over it rather than over the page's empty player. Asked again if the app is still in
-     * front, as the window can still be settling, three times at most. Coming back to the app, or
+     * floats over it rather than over the page's empty player. Tried again while the app is still in
+     * front or settling, five times at most, 0.8 s apart. Coming back to the app, or
      * the window's button, brings the video back (`didBecomeActive`, `restoreUserInterface…`).
      */
     private func leaveApp(attempt: Int = 1) {
-        guard active, UIApplication.shared.applicationState == .active else { return }
-        AppLog.info("pip", "to the Home screen (try \(attempt))")
-        suspendApp()
-        guard attempt < 3 else { return }
+        // The app's own record of the window, not the controller's: one made for the button a moment
+        // before could still say inactive here, and the app stayed in front (Picture in Picture off
+        // under Leaving the app, iOS 27.3).
+        guard wasActive else {
+            AppLog.info("pip", "not to the Home screen: the window closed")
+            return
+        }
+        let state = UIApplication.shared.applicationState
+        guard state != .background else { return }
+        if state == .active {
+            AppLog.info("pip", "to the Home screen (try \(attempt))")
+            suspendApp()
+        } else {
+            // Inactive while the window settles: waited out rather than given up on.
+            AppLog.info("pip", "to the Home screen: the app is still settling (try \(attempt)), waiting")
+        }
+        guard attempt < 5 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             MainActor.assumeIsolated { self?.leaveApp(attempt: attempt + 1) }
         }
@@ -180,23 +308,31 @@ extension PictureInPicture: @preconcurrency AVPictureInPictureControllerDelegate
 
     func pictureInPictureController(_ controller: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         guard controller === self.controller else { retired.removeValue(forKey: ObjectIdentifier(controller)); return }
+        if refusing { refusing = false; return }
         AppLog.warn("pip", "could not start: \(error.localizedDescription)")
         let report = manualRequest
         starting = false
         manualRequest = false
         wasActive = false
         setActive(false)
+        buttonDone()
         if report { failed() }
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         guard controller === self.controller else { retired.removeValue(forKey: ObjectIdentifier(controller)); return }
+        if refusing {
+            refusing = false
+            AppLog.info("pip", "the refused start closed")
+            return
+        }
         let pause = PictureInPicturePolicy.pausesWhenStopped(wasActive: wasActive, restoring: restoring)
         AppLog.info("pip", restoring ? "closed to return to the app" : "closed")
         starting = false
         wasActive = false
         restoring = false
         setActive(false)
+        buttonDone()
         if pause { channel.pauseFromPictureInPicture() }
     }
 

@@ -12,3 +12,14 @@
 "If it stays stuck, resetting clears the app's saved data and sign-ins, as reinstalling would. Your downloads stay." = "إذا ظل عالقًا، فإن إعادة الضبط تمسح بيانات التطبيق المحفوظة وعمليات تسجيل الدخول، كما تفعل إعادة التثبيت. تبقى تنزيلاتك.";
 "Keep waiting" = "مواصلة الانتظار";
 "Reset" = "إعادة الضبط";
+
+/* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
+"Downloaded" = "تم التنزيل";
+"%lld downloads finished" = "اكتمل %lld من التنزيلات";
+"Download failed" = "فشل التنزيل";
+"%lld downloads failed" = "فشل %lld من التنزيلات";
+"Starting…" = "جارٍ البدء…";
+"Downloading %lld titles" = "جارٍ تنزيل %lld من العناوين";
+"%@ of %@" = "%@ من %@";
+"Paused · %@" = "متوقف مؤقتًا · %@";
+"Waiting for Wi-Fi · %@" = "في انتظار شبكة Wi-Fi · %@";

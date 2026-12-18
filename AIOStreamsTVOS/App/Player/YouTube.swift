@@ -63,24 +63,35 @@ enum YouTube {
         let valid = videoId.count == 11 && videoId.unicodeScalars.allSatisfy {
             CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "_" || $0 == "-"
         }
-        guard valid else { return done(nil) }
+        guard valid else {
+            EngineLogBook.note("[youtube] \(videoId.prefix(40)): not a YouTube video ID")
+            return done(nil)
+        }
         Task.detached {
             // Within the page's wait for the answer (`resolveYouTube`, 20 s): a slow first client took up to
             // 20 s itself, two asks of 10, and the page had given up before the second was tried.
-            let deadline = Date().addingTimeInterval(budget)
+            let started = Date()
+            let deadline = started.addingTimeInterval(budget)
             var url: String?
+            // Into the report's trailer log, as these lookups are for trailers.
+            func took() -> String { String(format: "%.1f s", Date().timeIntervalSince(started)) }
             for client in clients {
                 guard deadline.timeIntervalSinceNow > 1 else {
-                    NSLog("[youtube] %@: not tried, out of time", client.name)
+                    EngineLogBook.note("[youtube] \(videoId) \(client.name): not tried, out of time")
                     break
                 }
                 do {
                     url = try await ask(client, videoId, until: deadline)
+                    if url == nil { EngineLogBook.note("[youtube] \(videoId) \(client.name): no stream, at \(took())") }
                 } catch {
-                    NSLog("[youtube] %@: %@", client.name, error.localizedDescription)
+                    EngineLogBook.note("[youtube] \(videoId) \(client.name): \(error.localizedDescription), at \(took())")
                 }
-                if url != nil { break }
+                if url != nil {
+                    EngineLogBook.note("[youtube] \(videoId) \(client.name): found a stream in \(took())")
+                    break
+                }
             }
+            if url == nil { EngineLogBook.note("[youtube] \(videoId): no client found a stream, after \(took())") }
             let found = url
             await MainActor.run { done(found) }
         }

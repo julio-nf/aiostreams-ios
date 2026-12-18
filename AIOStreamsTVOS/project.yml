@@ -3,8 +3,8 @@ name: AIOStreamsTV
 options:
   bundleIdPrefix: io.github.aiostreams-ios
   deploymentTarget:
-    # AetherEngine's floor.
-    tvOS: "18.0"
+    # AetherEngine's floor (17.4 since its 7.83.0).
+    tvOS: "17.4"
   createIntermediateGroups: true
 packages:
   # AetherEngine, pinned (see its Package.swift).

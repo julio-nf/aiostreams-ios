@@ -34,6 +34,9 @@ struct LoadRequest {
     var framed = false
     /// The page says it's a trailer (patches/web/0067, its `trailer:` sources).
     var pageTrailer = false
+    /// Where a trailer plays, as the page's trailer log names it (`home hero "Title"`, patches/web/0162), so
+    /// the app's own trailer lines say so too. nil for anything else, or from a page before it sent it.
+    var trailerSpot: String? = nil
     /// The title's length from the server (patches/web/0102), which a source read straight through can't
     /// tell (`AetherPlayer.failed`, `LoadOptions.declaredDurationSeconds`). nil when the page sends none.
     var durationMs: Double?
@@ -191,6 +194,7 @@ enum PlayerProtocol {
             live: message.flag("live") == true,
             framed: message.flag("framed") == true,
             pageTrailer: message.flag("trailer") == true,
+            trailerSpot: message.text("trailerSpot").map { String($0.prefix(120)) },
             durationMs: message.number("durationMs").flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
             pageCatchUp: message.flag("catchUp") == true
         )

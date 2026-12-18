@@ -22,7 +22,7 @@ import sys
 import zipfile
 
 FIRST = (0, 2, 10)
-MIN_OS = "18.0"
+MIN_OS = "17.4"
 TINT = "6152DF"
 
 PLATFORMS = {

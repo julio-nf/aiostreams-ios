@@ -188,6 +188,9 @@ private final class TabView: UIView {
     private let initialLabel = UILabel()
     private let label = UILabel()
     private var shownPicture: String?
+    /// The last initial the page showed: once its picture loads it shows none, and the tab's name ("You")
+    /// would give a wrong letter while the app has no picture yet.
+    private var lastInitial: String?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -216,10 +219,12 @@ private final class TabView: UIView {
         icon.isHidden = isAccount
         avatar.isHidden = !isAccount
         if isAccount {
-            initialLabel.text = (initial ?? String(name.prefix(1))).uppercased()
+            if let initial, !initial.isEmpty { lastInitial = initial }
+            initialLabel.text = (lastInitial ?? String(name.prefix(1))).uppercased()
             if picture != shownPicture {
                 shownPicture = picture
                 avatar.image = picture.flatMap(Self.image)
+                if avatar.image == nil, let picture { load(picture) }
             }
             initialLabel.isHidden = avatar.image != nil
         } else {
@@ -261,11 +266,36 @@ private final class TabView: UIView {
         }
     }
 
-    /// The avatar the page sent, as a `data:` image.
+    /// The avatar the page sent, as a `data:` image, or one loaded from its address before.
     private static func image(_ address: String) -> UIImage? {
+        if let loaded = loaded[address] { return loaded }
         guard address.hasPrefix("data:"), let comma = address.firstIndex(of: ","),
               let data = Data(base64Encoded: String(address[address.index(after: comma)...]))
         else { return nil }
         return UIImage(data: data)
+    }
+
+    /// Avatars loaded from their address, kept for the session.
+    private static var loaded: [String: UIImage] = [:]
+
+    /**
+     * Loads an avatar the page sent as a web address: one from the server that the page couldn't copy, as
+     * with saved artwork off, which the app can read as the page can't. Shown if it's still the one asked for.
+     */
+    private func load(_ address: String) {
+        guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        Task { @MainActor [weak self] in
+            guard let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
+                  let image = UIImage(data: data)
+            else {
+                AppLog.warn("nav", "avatar didn't load from \(url.host ?? "?")")
+                return
+            }
+            Self.loaded[address] = image
+            guard let self, self.shownPicture == address else { return }
+            self.avatar.image = image
+            self.initialLabel.isHidden = true
+        }
     }
 }

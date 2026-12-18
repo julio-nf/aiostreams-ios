@@ -337,10 +337,19 @@ enum EngineLogBook {
 
     /// The app's own line, beside the engine's, for the app menu; its subtitle lines with the engine's.
     static func note(_ line: String) {
+        // Trailer and Top Shelf lines carry errors and addresses from servers, and the report goes to a phone.
+        let shared = line.hasPrefix("[trailer]") || line.hasPrefix("[youtube]") || line.hasPrefix("[top-shelf]")
+        let line = shared ? scrubbed(line) : line
         NSLog("%@", line)
         if line.hasPrefix("[player] upscaling") { keepUpscaling(line) }
         if line.hasPrefix("[subtitles]") {
             keepSubtitle(line)
+        } else if line.hasPrefix("[trailer] card ") {
+            keepCardTrailer(line)
+        } else if line.hasPrefix("[trailer]") || line.hasPrefix("[youtube]") {
+            keepTrailer(line)
+        } else if line.hasPrefix("[top-shelf]") {
+            keepTopShelf(line)
         } else if line.hasPrefix("[player]") {
             keepPlayer(line)
         } else {
@@ -368,6 +377,93 @@ enum EngineLogBook {
         lock.lock()
         defer { lock.unlock() }
         return players
+    }
+
+    /**
+     * Trailers that start by themselves, the page's lines and the app's, timed: why one did or didn't
+     * start in the hero, a card or a title page, which trailer and from where, and how it went. The
+     * page's (patches/web/0162, through MainViewController's "log") name the spot; the app's own say
+     * `player:` or come from YouTube's lookup (`[youtube]`).
+     */
+    private static var trailers: [String] = []
+    private static let keptTrailers = 120
+
+    private static func keepTrailer(_ line: String) {
+        let stamped = "\(Self.clock.string(from: Date())) \(line.prefix(500))"
+        lock.lock()
+        trailers.append(stamped)
+        if trailers.count > keptTrailers { trailers.removeFirst(trailers.count - keptTrailers) }
+        lock.unlock()
+    }
+
+    static var recentTrailers: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return trailers
+    }
+
+    /// A card's own trailer lines, apart: a few a card, so scrolling a row would push out the hero's and title pages'.
+    private static var cardTrailers: [String] = []
+    private static let keptCardTrailers = 60
+
+    private static func keepCardTrailer(_ line: String) {
+        let stamped = "\(Self.clock.string(from: Date())) \(line.prefix(500))"
+        lock.lock()
+        cardTrailers.append(stamped)
+        if cardTrailers.count > keptCardTrailers { cardTrailers.removeFirst(cardTrailers.count - keptCardTrailers) }
+        lock.unlock()
+    }
+
+    static var recentCardTrailers: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return cardTrailers
+    }
+
+    private static let addressPattern = try! NSRegularExpression(pattern: #"(https?://[^/\s"'()<>]+)[^\s"'()<>]*"#, options: .caseInsensitive)
+    private static let keyPattern = try! NSRegularExpression(
+        pattern: #"\b(api_key|apikey|access_token|token|x-emby-token)=[^&\s"']+"#, options: .caseInsensitive)
+
+    /// A line without what a report sent on shouldn't carry: an address keeps only its host, and a key or token goes.
+    static func scrubbed(_ line: String) -> String {
+        var text = line
+        for (pattern, template) in [(addressPattern, "$1/…"), (keyPattern, "$1=…")] {
+            text = pattern.stringByReplacingMatches(
+                in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
+        }
+        return text
+    }
+
+    /**
+     * The Top Shelf's lines, dated: each list the page sent or why it sent none, whether the app saved it,
+     * and the picture check (TopShelf.swift). Kept across launches, as the report is taken after opening
+     * the app, which starts the other logs empty.
+     */
+    private static var topShelf: [String] = UserDefaults.standard.stringArray(forKey: topShelfKey) ?? []
+    private static let keptTopShelf = 40
+    private static let topShelfKey = "aiostreams.topShelfLog"
+
+    private static let dayClock: DateFormatter = {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "d MMM HH:mm:ss"
+        return format
+    }()
+
+    private static func keepTopShelf(_ line: String) {
+        let stamped = "\(Self.dayClock.string(from: Date())) \(line.prefix(500))"
+        lock.lock()
+        topShelf.append(stamped)
+        if topShelf.count > keptTopShelf { topShelf.removeFirst(topShelf.count - keptTopShelf) }
+        let kept = topShelf
+        lock.unlock()
+        UserDefaults.standard.set(kept, forKey: topShelfKey)
+    }
+
+    static var recentTopShelf: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return topShelf
     }
 
     private static func keepUpscaling(_ line: String) {

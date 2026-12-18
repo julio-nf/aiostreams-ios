@@ -618,6 +618,14 @@ final class AetherPlayer {
         // the mode it's in rather than blanking to match a muted preview. The engine writes no criteria and
         // waits for none (AE#842's `.host`); the same session shown whole afterwards keeps that mode too.
         if request.framed { options.displayCriteriaOwner = .host }
+        if request.isTrailer {
+            // Not only YouTube's: a server's own trailer files and other sites' links come here too.
+            let host = URL(string: request.url)?.host ?? "no host"
+            let place = request.framed ? "in a box" : "on the whole screen"
+            let route = request.playsOnAVPlayer ? "on AVPlayer from its own address" : "through the engine"
+            let spot = request.trailerSpot.map { " (\($0))" } ?? ""
+            EngineLogBook.note("[trailer] player\(spot): loading from \(host), \(place), \(route)")
+        }
         // TrueHD, DTS and DTS-HD can't leave an Apple TV as a bitstream, so they're decoded and reach
         // the receiver as multichannel PCM, up to 7.1, as Infuse plays them: TrueHD Atmos and DTS:X
         // as their 7.1, without the objects and heights, unless the page's Object audio switch is on
@@ -700,12 +708,15 @@ final class AetherPlayer {
         // so a start or a seek is slower than with it off (AE#1018 measured 0.5 to 4 s on an Apple TV 4K),
         // and the engine pauses it by itself where the TV can't use it (a display without Dolby Vision).
         // The audio stays AVPlayer's, so Atmos objects keep playing.
-        options.foldsDolbyVisionFEL = settings.dolbyVision && settings.dolbyVisionFel
-        // The page's Dual-layer Dolby Vision switch (patches/web/9001), on by default and only with Dolby
-        // Vision on. Decodes and composes both layers of Profile 7 FEL sources on the GPU
-        // (`DualLayerDolbyVision`); off, falls back to single-layer curve fold (if enabled above) or 8.1.
+        // Profile 7 FEL handling (patches/web/0039 + 9001): mutually exclusive between full GPU dual-layer
+        // composition (`DualLayerDolbyVision`) and single-layer curve fold (`DolbyVisionFelCurves`).
+        let useDualLayer = AetherEngine.OptionalComponent.dualLayerDolbyVision.isBuiltIn
+            && settings.dolbyVision
+            && settings.dualLayerDolbyVision
+            && !request.isTrailer
+        options.foldsDolbyVisionFEL = settings.dolbyVision && settings.dolbyVisionFel && !useDualLayer
         if AetherEngine.OptionalComponent.dualLayerDolbyVision.isBuiltIn {
-            options.preferDualLayerDolbyVision = settings.dolbyVision && settings.dualLayerDolbyVision && !request.isTrailer
+            options.preferDualLayerDolbyVision = useDualLayer
         }
         // The page's HDR10 tone mapping (patches/web/0072), off by default: an HDR10 video whose declared
         // peak is above the chosen one plays on the engine's software player, each frame tone mapped
@@ -1209,6 +1220,13 @@ final class AetherPlayer {
             status = code
         }
         NSLog("[player] failed: %@ (%@)", error, info.map { "\($0.kind.rawValue)" } ?? "no kind")
+        if current?.isTrailer == true {
+            let host = current.flatMap { URL(string: $0.url)?.host } ?? "no host"
+            let kind = info.map { "\($0.kind.rawValue)" } ?? "no kind"
+            let code = status.map { ", HTTP \($0)" } ?? ""
+            let spot = current?.trailerSpot.map { " (\($0))" } ?? ""
+            EngineLogBook.note("[trailer] player\(spot): failed from \(host): \(error.prefix(200)) (\(kind)\(code))")
+        }
         holdingForLink = false
         AudioOutput.stopPrimer(after: 0)
         listener?.playerEnded(reason: "error", error: error, cause: info?.message, status: status)

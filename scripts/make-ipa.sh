@@ -89,6 +89,20 @@ build() {
   rm -rf "$staging" "$here/build/$ipa"
   mkdir -p "$staging/Payload"
   cp -R "$app" "$staging/Payload/"
+  # iOS checks every bundle's MinimumOSVersion as the app installs. The engine's prebuilt FFmpeg
+  # frameworks can say a newer one than their binaries need (on tvOS they said 26.0): one newer
+  # than the app's own takes the app's, as the Apple TV app's pack step does.
+  local min need framework
+  min=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$plist")
+  for framework in "$staging/Payload/$scheme.app"/Frameworks/*.framework; do
+    [ -f "$framework/Info.plist" ] || continue
+    need=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$framework/Info.plist" 2>/dev/null || echo 0)
+    if [ "$(printf '%s\n%s\n' "$need" "$min" | sort -V | tail -1)" != "$min" ]; then
+      echo "$(basename "$framework") said iOS $need; given the app's $min"
+      chmod u+w "$framework/Info.plist"
+      /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion $min" "$framework/Info.plist"
+    fi
+  done
   # The engine's frameworks arrive read-only, and signers that rewrite binaries in place (zsign,
   # used by FlareStore and others) cannot open a read-only file: give the owner write access.
   chmod -R u+w "$staging/Payload"

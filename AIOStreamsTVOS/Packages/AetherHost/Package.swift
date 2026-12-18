@@ -6,9 +6,12 @@ import PackageDescription
  * AetherEngine, for the app to link, pinned to one commit: the engine ships
  * its FFmpeg build with it, and the app is tested against one.
  *
- * The commit is on the app's fork (mickey2266/AetherEngine, branch
- * `aiostreams-7.83.1`): upstream 7.83.1 plus the fork's own commits, replayed
- * from `aiostreams-7.83.0` (their hashes there in brackets). 7.83.1 lets Play/Pause
+ * The commit is the app's fork's `main` (mickey2266/AetherEngine, efe29cc2):
+ * upstream's main after 7.83.1 (700ee764, unreleased) with the fork's own commits
+ * below merged in (their hashes on `aiostreams-7.83.0` in brackets). Since 7.83.1
+ * upstream fixes a second seek while the first still loads on the software path,
+ * reads the audio route off the main thread (AE#1287), decodes seek-bar stills
+ * faster and fixes RealVideo timestamps (FFmpegBuild 4.1.4). 7.83.1 lets Play/Pause
  * resume during the Atmos stream's pause grace (AE#1284) and restarts the reader at
  * the gap after a seek onto cached video (PR #1282). 7.82.0 lets the
  * fill area fit the view, adds EWA Lanczos upscaling and keeps Atmos heights
@@ -54,12 +57,12 @@ import PackageDescription
  */
 let package = Package(
     name: "AetherHost",
-    platforms: [.tvOS(.v18)],
+    platforms: [.tvOS("17.4")],
     products: [
         .library(name: "AetherHost", targets: ["AetherHost"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/mickey2266/AetherEngine", revision: "0596e81aa28f93a669f6298daf162e25f361c484",
+        .package(url: "https://github.com/mickey2266/AetherEngine", revision: "efe29cc2de9a2c17527a13e80ceefdc597de8d31",
                  traits: ["TrueHDObjectAudio", "DTSXObjectAudio", "DolbyVisionFelCurves", "DualLayerDolbyVision"]),
     ],
     targets: [

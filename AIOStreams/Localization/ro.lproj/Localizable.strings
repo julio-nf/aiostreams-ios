@@ -12,3 +12,14 @@
 "If it stays stuck, resetting clears the app's saved data and sign-ins, as reinstalling would. Your downloads stay." = "Dacă rămâne blocată, resetarea șterge datele salvate și conectările aplicației, ca o reinstalare. Descărcările tale rămân.";
 "Keep waiting" = "Mai așteaptă";
 "Reset" = "Resetează";
+
+/* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
+"Downloaded" = "Descărcat";
+"%lld downloads finished" = "%lld descărcări finalizate";
+"Download failed" = "Descărcarea a eșuat";
+"%lld downloads failed" = "%lld descărcări au eșuat";
+"Starting…" = "Se pornește…";
+"Downloading %lld titles" = "Se descarcă %lld titluri";
+"%@ of %@" = "%@ din %@";
+"Paused · %@" = "Întrerupt · %@";
+"Waiting for Wi-Fi · %@" = "Se așteaptă Wi-Fi · %@";

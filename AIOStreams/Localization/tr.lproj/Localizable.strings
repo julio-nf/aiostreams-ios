@@ -12,3 +12,14 @@
 "If it stays stuck, resetting clears the app's saved data and sign-ins, as reinstalling would. Your downloads stay." = "Takılı kalmaya devam ederse sıfırlama, yeniden yükleme gibi uygulamanın kayıtlı verilerini ve oturumlarını siler. İndirmeleriniz kalır.";
 "Keep waiting" = "Beklemeye devam et";
 "Reset" = "Sıfırla";
+
+/* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
+"Downloaded" = "İndirildi";
+"%lld downloads finished" = "%lld indirme tamamlandı";
+"Download failed" = "İndirme başarısız oldu";
+"%lld downloads failed" = "%lld indirme başarısız oldu";
+"Starting…" = "Başlatılıyor…";
+"Downloading %lld titles" = "%lld başlık indiriliyor";
+"%@ of %@" = "%@ / %@";
+"Paused · %@" = "Duraklatıldı · %@";
+"Waiting for Wi-Fi · %@" = "Wi-Fi bekleniyor · %@";

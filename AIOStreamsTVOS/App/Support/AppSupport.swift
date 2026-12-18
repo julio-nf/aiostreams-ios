@@ -397,14 +397,36 @@ enum AppAnswers {
             lines.append("Subtitle log, newest last:")
             lines += subtitles
         }
+        // Trailers that start by themselves: the page's reasons (patches/web/0162), YouTube's lookups, the player's loads.
+        let trailers = EngineLogBook.recentTrailers
+        lines.append("")
+        if trailers.isEmpty {
+            lines.append("Trailer log: nothing yet since the app started")
+        } else {
+            lines.append("Trailer log, newest last:")
+            lines += trailers
+        }
+        let cards = EngineLogBook.recentCardTrailers
+        if !cards.isEmpty {
+            lines.append("")
+            lines.append("Card trailer log, newest last:")
+            lines += cards
+        }
         return lines
     }
 
     static func diagnostics(player: AetherPlayer?, window: UIWindow?, web: String?, server: String?) -> Message {
-        let lines = [
+        var lines = [
             "AIOStreams for Apple TV \(Identity.version)",
             "tvOS \(UIDevice.current.systemVersion), \(UIDevice.current.model)",
-        ] + videoLines(player: player, window: window) + [""] + MemoryLog.report + [
+        ]
+        lines += videoLines(player: player, window: window)
+        lines.append("")
+        lines += MemoryLog.report
+        lines.append("")
+        lines += TopShelf.report
+        lines.append("")
+        lines += [
             "Web app: \(web ?? "unknown")",
             "Server: \(server ?? "none")",
         ]

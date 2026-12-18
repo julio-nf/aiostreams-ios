@@ -1,0 +1,19 @@
+diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
+index e572eca..ef90883 100644
+--- a/packages/web/src/lib/input/focus.ts
++++ b/packages/web/src/lib/input/focus.ts
+@@ -1025,8 +1025,13 @@ function reveal(el: HTMLElement): void {
+ /** Scrolls the box holding focus, or else the page, a step up or down. */
+ export function scrollStep(dir: 'up' | 'down'): void {
+   const dy = (dir === 'up' ? -1 : 1) * Math.round(innerHeight / 4);
++  // A dialog with nothing in it to focus, as a biography's More, leaves focus on what opened it:
++  // that dialog scrolls, from itself up (AIOStreamsTVOS).
++  const root = scope();
++  const active = document.activeElement;
++  const outside = root !== document.body && !(active && root.contains(active));
+   for (
+-    let box = document.activeElement?.parentElement;
++    let box = outside ? root : active?.parentElement;
+     box && box !== document.body && box !== document.documentElement;
+     box = box.parentElement
+   ) {

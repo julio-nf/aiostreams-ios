@@ -10,7 +10,7 @@ import PackageDescription
  */
 let package = Package(
     name: "AIOEngine",
-    platforms: [.tvOS(.v18)],
+    platforms: [.tvOS("17.4")],
     products: [
         .library(name: "AIOEngine", targets: ["AIOEngine"]),
     ],

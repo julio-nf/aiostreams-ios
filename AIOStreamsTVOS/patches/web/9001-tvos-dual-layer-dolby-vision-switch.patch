@@ -1,41 +1,36 @@
 diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
-index e2b7434..d2671d0 100644
+index e2b7434..4b8b2f1 100644
 --- a/packages/web/src/app/settings/player.tsx
 +++ b/packages/web/src/app/settings/player.tsx
-@@ -473,6 +473,7 @@ function VideoCard() {
-         />
-       )}
-       {shell && appleTv() && dolbyVision && <DolbyVisionFelSwitch />}
-+      {shell && appleTv() && dolbyVision && <DualLayerDolbyVisionSwitch />}
-       {shell && appleTv() && <HdrToneMapSelect />}
-       {(shell ? canUpscale() : webGpu) && (
-         <Switch
-@@ -661,6 +662,25 @@ function DolbyVisionFelSwitch() {
-   );
- }
- 
-+/**
-+ * The Apple TV app's Dual-layer Dolby Vision Profile 7 FEL switch (`settings.video.dualLayerDolbyVision`,
-+ * AIOStreamsTVOS). Shown only under the Dolby Vision switch, which it depends on. In the app's own catalog (`tvText`).
-+ */
-+function DualLayerDolbyVisionSwitch() {
+@@ -651,12 +651,23 @@ function DolbyVisionFelSwitch() {
+ function DolbyVisionFelSwitch() {
+   const [fel, setFel] = useSetting(settings.video.dolbyVisionFel);
 +  const [dualLayer, setDualLayer] = useSetting(
 +    settings.video.dualLayerDolbyVision
 +  );
-+  return (
-+    <Switch
-+      side="right"
-+      label={tvText('dolbyVision.dualLayerLabel')}
++  const mode = dualLayer ? 'dualLayer' : fel ? 'curveFold' : 'off';
+   return (
+-    <Switch
+-      side="right"
++    <Select
+       label={tvText('dolbyVision.felLabel')}
+-      help={tvText('dolbyVision.felHelp')}
+-      value={fel}
+-      onValueChange={setFel}
 +      help={tvText('dolbyVision.dualLayerHelp')}
-+      value={dualLayer}
-+      onValueChange={setDualLayer}
-+    />
-+  );
-+}
-+
- /**
-  * The Apple TV app's HDR10 tone mapping (`settings.video.hdrToneMap`, AIOStreamsTVOS): the engine maps an
-  * HDR10 video brighter than the chosen peak down to it. In the app's own catalog (`tvText`).
++      options={[
++        { value: 'dualLayer', label: tvText('dolbyVision.felDualLayer') },
++        { value: 'curveFold', label: tvText('dolbyVision.felCurveFold') },
++        { value: 'off', label: tvText('dolbyVision.felOff') },
++      ]}
++      value={mode}
++      onValueChange={(v) => {
++        setDualLayer(v === 'dualLayer');
++        setFel(v === 'curveFold');
++      }}
+     />
+   );
+ }
 diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
 index f7601b0..627b1d7 100644
 --- a/packages/web/src/lib/hosts/shell/player.ts
@@ -50,24 +45,28 @@ index f7601b0..627b1d7 100644
        hdrToneMapNits: Number(video.hdrToneMap.read()) || 0,
        // SDR 1080p upscaled to a 4K display with Lanczos-3.
 diff --git a/packages/web/src/lib/hosts/shell/tvos-text.ts b/packages/web/src/lib/hosts/shell/tvos-text.ts
-index 686e45a..f75fe03 100644
+index 686e45a..d59b1e2 100644
 --- a/packages/web/src/lib/hosts/shell/tvos-text.ts
 +++ b/packages/web/src/lib/hosts/shell/tvos-text.ts
-@@ -30,6 +30,8 @@ const TEXT = {
+@@ -30,6 +30,10 @@ const TEXT = {
      "upscaling.otherHelp": "Upscales films and shows that aren't anime, below 1080p, from tvOS 26: SD video, such as DVDs, with the Apple TV's super resolution, which cleans up compression but can soften faces and fine detail, and 720p with Lanczos, which keeps it sharp. HDR and Dolby Vision videos, videos about as large as the screen, live channels and trailers stay as they are. Switching it during a video reopens the video where it is.",
      "dolbyVision.felLabel": "Dolby Vision profile 7 FEL",
      "dolbyVision.felHelp": "Plays profile 7 videos with a full enhancement layer (some UHD Blu-ray remuxes) with that layer folded into the picture's brightness curves, so a Dolby Vision TV shows more of the disc's detail. Starts and seeks take a little longer.",
-+    "dolbyVision.dualLayerLabel": "Dual-layer Dolby Vision (Profile 7 FEL)",
-+    "dolbyVision.dualLayerHelp": "Decodes and composes both layers of Dolby Vision profile 7 FEL sources on the GPU. Off, falls back to single-layer curve fold or profile 8.1. Takes effect from the next video.",
++    "dolbyVision.dualLayerHelp": "How profile 7 UHD Blu-ray remuxes with a full enhancement layer play. Full dual-layer decodes and composes both layers on the GPU for true 12-bit FEL. Curve fold keeps AVPlayer and folds the enhancement layer into brightness curves. Off plays single-layer profile 8.1. Takes effect from the next video.",
++    "dolbyVision.felDualLayer": "Full dual-layer (GPU)",
++    "dolbyVision.felCurveFold": "Curve fold (native)",
++    "dolbyVision.felOff": "Off (Profile 8.1)",
      "toneMap.label": "HDR10 tone mapping",
      "toneMap.help": "Maps HDR10 videos mastered brighter than your TV down to its peak brightness, so highlights keep their detail instead of clipping. Choose the peak your TV reaches. Dolby Vision, HDR10+ and HLG videos, and videos already within the peak, stay as they are. A tone-mapped video has no picture-in-picture and plays Dolby Digital Plus Atmos without its heights.",
      "toneMap.nits": "{n} nits",
-@@ -734,6 +736,8 @@ const TEXT = {
+@@ -734,6 +738,10 @@ const TEXT = {
      "upscaling.otherHelp": "Melhora a imagem de filmes e séries que não são animes, abaixo de 1080p, a partir do tvOS 26: vídeo SD, como DVDs, com a super-resolução da Apple TV, que limpa a compressão mas pode suavizar rostos e detalhes finos, e 720p com Lanczos, que continua nítido. Vídeos HDR e Dolby Vision, vídeos com tamanho próximo ao da tela, canais ao vivo e trailers permanecem como estão. Alterar a opção durante um vídeo o reabre no mesmo ponto.",
      "dolbyVision.felLabel": "Dolby Vision perfil 7 FEL",
      "dolbyVision.felHelp": "Reproduz vídeos de perfil 7 com camada de aprimoramento completa (alguns remuxes de UHD Blu-ray) incorporando essa camada às curvas de brilho da imagem, para que uma TV Dolby Vision mostre mais detalhes do disco. A inicialização e a busca demoram um pouco mais.",
-+    "dolbyVision.dualLayerLabel": "Dolby Vision de camada dupla (Perfil 7 FEL)",
-+    "dolbyVision.dualLayerHelp": "Decodifica e compõe ambas as camadas de fontes Dolby Vision perfil 7 FEL na GPU. Desativado, usa a dobra de curvas em camada única ou perfil 8.1. Vale a partir do próximo vídeo.",
++    "dolbyVision.dualLayerHelp": "Como remuxes UHD Blu-ray de perfil 7 com camada de aprimoramento completa são reproduzidos. Camada dupla completa decodifica e compõe ambas as camadas na GPU (FEL 12-bit real). Dobra de curvas mantém o AVPlayer dobrando a camada nas curvas de brilho. Desativado reproduz perfil 8.1 em camada única. Vale a partir do próximo vídeo.",
++    "dolbyVision.felDualLayer": "Camada dupla completa (GPU)",
++    "dolbyVision.felCurveFold": "Dobra de curvas (nativo)",
++    "dolbyVision.felOff": "Desativado (Perfil 8.1)",
      "toneMap.label": "Mapeamento de tons HDR10",
      "toneMap.help": "Ajusta vídeos HDR10 masterizados com mais brilho do que sua TV ao brilho máximo dela, para que as luzes altas mantenham os detalhes em vez de serem cortadas. Escolha o brilho máximo que sua TV atinge. Vídeos Dolby Vision, HDR10+ e HLG, e os que já estão dentro do brilho máximo, permanecem como estão. Um vídeo com mapeamento de tons não tem picture-in-picture e reproduz Dolby Digital Plus Atmos sem as alturas.",
      "toneMap.nits": "{n} nits",

@@ -13,7 +13,7 @@ IPA is sideloaded.
 
 ## Installing
 
-Needs an Apple TV on tvOS 18 or later. The IPA is unsigned, so a sideloading tool that handles
+Needs an Apple TV on tvOS 17.4 or later. The IPA is unsigned, so a sideloading tool that handles
 Apple TV signs it with your own Apple ID before installing it; with a free Apple ID the signature
 lasts 7 days, with a paid developer account a year.
 
@@ -366,6 +366,21 @@ the trailer player the app picks a track by the page's subtitle mode, again once
 its tracks; a trailer playing by itself shows none, with AVPlayer's own pick by the system's caption
 settings turned off too. Matroska, WebM and the like stay on the engine.
 
+The app menu (hold Play/Pause) and the diagnostics have a **Trailer log**, for a trailer that doesn't
+start by itself. Its lines come from three places:
+
+| From | What it says |
+| --- | --- |
+| The page (`patches/web/0162-tvos-trailer-log.patch`) | For the hero, cards and title pages: what holds trailers back (the setting, Reduce Motion, data saver, a covered page, a video playing, a watch party). For each title: its trailers, which one it tries and from where (YouTube's ID or the host), and whether it played, played out, failed or was stopped. |
+| The home hero | Lines start `home hero`, or `home hero (follows focus)` where the hero shows the card with focus. Why it waits: a trailer plays only for a title you went to (left, right, a dot, or coming up into the hero), not for the one it opens on, and only while it has focus. |
+| Title pages | Lines start `title page`. Why one waits: the title lists no trailer, it already played this visit, or it starts after 4 s without a press at the top of the page. |
+| Cards | Lines start `card`. Each card's wait and start. These go to a **Card trailer log** of their own, so scrolling a row doesn't push the hero's and title pages' lines out. |
+| The app | Each YouTube lookup, client by client, with its time, and each load and failure in the player, with the host and where it plays (the page sends that with the load). |
+| Stuck | A trailer that hasn't shown 8 s after it started loading: whether it opened, had a first frame, and was waiting for data. |
+
+Trailers don't all come from YouTube: a server's own trailer files and other sites' links show by their host.
+Addresses in these lines keep only their host, and keys and tokens (Jellyfin's `api_key`) are removed, as the report can be sent to a phone.
+
 ### Seek-bar thumbnails
 
 Seeking shows a picture of the keyframe at or before the position, over the seek bar and in the
@@ -488,9 +503,20 @@ again.
   extension with it, so a sideloading tool can carry it over when it re-signs. Some tools swap it
   for generic groups (`group.<hash>.1` to `.5`) in no set order, so the app writes the list to every
   group it's signed with, and the extension reads the newest copy from any of them.
-- The app menu (hold Play/Pause) and the diagnostics the page asks the app for show the groups,
-  the extension's bundle ID and profile, the page's list and when tvOS last asked the extension. If
-  tvOS never asks, restart the Apple TV once after installing.
+- The app menu (hold Play/Pause) and the diagnostics the page asks the app for have Top Shelf lines:
+
+  | Line | What it says |
+  | --- | --- |
+  | Top Shelf | The app's App Groups and their containers. |
+  | Top Shelf extension | Whether it's in the app (a sideloading tool can remove it), and how many of its profile's App Groups it shares with the app. |
+  | Top Shelf IDs | Both bundle IDs, whether the extension's profile covers its ID, and when the profile ends. |
+  | Top Shelf asked | When tvOS last asked the extension, how many titles it showed, and why: no list, off, the list it read, its style and rows, and how many had a picture. The extension can only say so through a group it shares with the app, so "never" with none shared points at the signing. |
+  | Top Shelf list | The last list the page sent: titles, style, one row or two, whether it saved. |
+  | Top Shelf pictures | Each kind's count by https or http, hosts, and how many carry a key in the address. tvOS fetches the pictures itself, so one it can't reach shows blank. Addresses aren't shown. |
+  | Top Shelf picture check | After a new list saves, the app fetches the first picture the Top Shelf would draw and notes the answer (HTTP status, type, size, or the error). One that fails here fails for tvOS too; one that loads here can still be refused to tvOS, as over http. |
+  | Top Shelf log | Dated, and kept across launches: each list the page sent (how many to resume and next up), or why it sent none (a row that didn't load, or a page that can't send one), where the app saved it, the picture check, and a change of row-title language. |
+
+  If tvOS never asks, restart the Apple TV once after installing.
 - The extension needs a profile of its own, for an App ID under the app's with the same App Group.
   A certificate with one explicit profile signs both with the app's App ID, and tvOS doesn't run
   the extension then.
@@ -840,6 +866,9 @@ Back behaviour and the bundled-player path. It also means:
   position from the page's thread every frame, so any long task there, such as a row's cards
   mounting, stalled it. `NATIVE_SCROLLS` in `App/Web/BridgeScript.swift` set to `false` goes back to
   the page's easing. Rows across keep their eased layers.
+- Up and Down scroll a popover that holds only text, such as a biography's or an overview's **More**.
+  Focus stays on **More** as it opens, outside the popover, so the step scrolled nothing before
+  (`patches/web/0163-tvos-text-popover-scrolls-with-up-and-down.patch`).
 - The home page's library rows start loading a screen before they come into view, and add their
   cards only once a scroll has stopped, or after 0.7 seconds of a held key
   (`patches/web/0016-tvos-home-rows-draw-between-scrolls.patch`), rather than all twenty at once in
@@ -946,7 +975,7 @@ Back behaviour and the bundled-player path. It also means:
 | Siri Remote                         | Does                                              |
 | ----------------------------------- | ------------------------------------------------- |
 | Clickpad edges / swipe              | Arrow keys (held edges repeat; a swipe up or down moves one row, or two when it's long; across, it moves as many posters as its length; an edge the swipe starts or ends on adds no arrow of its own; Left from a row's or a grid line's first poster opens the navigation)|
-| Up / Down on a live channel         | A click on the clickpad's top or bottom edge changes channel while the controls are hidden. A swipe up or down shows the controls instead, and a swipe down while they show hides them; a swipe up over them moves along them as before. The app marks a swipe's arrow (`RemoteInput`'s `swipe`, `__aioTV.swiping`) so the page can tell it from a click's (`patches/web/0135-tvos-live-tv-swipes-show-and-hide-the-controls.patch`) |
+| Up / Down on a live channel         | A click on the clickpad's top or bottom edge changes channel while the controls are hidden. A swipe up or down shows the controls instead. While they show, a swipe up or down moves along them, and a swipe down hides them only from their bottom, with no control below (`patches/web/0164-tvos-live-swipe-down-hides-controls-only-from-their-bottom.patch`). The app marks a swipe's arrow (`RemoteInput`'s `swipe`, `__aioTV.swiping`) so the page can tell it from a click's (`patches/web/0135-tvos-live-tv-swipes-show-and-hide-the-controls.patch`) |
 | Click                               | Enter (held, the page's hold actions)             |
 | Click on a text field               | The Search page's field: tvOS's search keyboard over the page, typing straight into the field (dictation on the mic button), with the results in sight behind it; Menu or moving off the keys closes it. The Search page opens it on its own as it opens, unless it opens with a search already in it, as Back to a search's results does. The linear keyboard keeps tvOS's full-screen layout over a black backdrop, with the page showing in the space below it. The grid keyboard (Settings → General → Keyboard) sits in a black box at the screen's top right, its keys' width as measured from what tvOS draws, with the page to its left. Every other field, a list's filter included, gets tvOS's full-screen keyboard for a text field of the app's instead, with no alert around it (`FieldKeyboard`), as a form's field does in tvOS's own apps: it shows a password as dots, which the search keyboard can't, a PIN on the number keys, and an email address or a URL on their keyboards; its Done sends the field's form. The app menu's test video link is typed on the search keyboard too |
 | Click in a searchable list          | The pickers with up and down carets, such as Discover's catalog picker: picks the highlighted entry, including the one highlighted as the list opens or after a search; opens the keyboard only when nothing is left to pick |
@@ -1000,11 +1029,11 @@ Each CI build's `CFBundleVersion` is the workflow's run number, for the app and 
 extension alike, so every build installs as a newer one than the last; the pack step fails if the two
 differ. The engine's prebuilt FFmpeg frameworks come with `MinimumOSVersion` 26.0 in their
 Info.plists, though their binaries are built for tvOS 16, and tvOS checks every bundle's as the app
-installs, so the pack step gives them the app's 18.0 and fails if any bundle asks for a newer tvOS
+installs, so the pack step gives them the app's minimum (17.4) and fails if any bundle asks for a newer tvOS
 than the app. 1.1.0's frameworks still said 26.0, so it didn't install below tvOS 26.
 
 On a Mac with Xcode 27 (AetherEngine supports no older one), [XcodeGen](https://github.com/yonaskolb/XcodeGen),
-Node 22+ and [rustup](https://rustup.rs), for tvOS 18 or later:
+Node 22+ and [rustup](https://rustup.rs), for tvOS 17.4 or later:
 
 ```sh
 bash scripts/fetch-web.sh       # clones AIOStreams into .build/ and builds the web app into WebBuild

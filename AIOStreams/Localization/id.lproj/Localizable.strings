@@ -12,3 +12,14 @@
 "If it stays stuck, resetting clears the app's saved data and sign-ins, as reinstalling would. Your downloads stay." = "Jika tetap macet, mengatur ulang akan menghapus data tersimpan dan sesi masuk aplikasi, seperti memasang ulang. Unduhan Anda tetap ada.";
 "Keep waiting" = "Tetap tunggu";
 "Reset" = "Atur ulang";
+
+/* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
+"Downloaded" = "Diunduh";
+"%lld downloads finished" = "%lld unduhan selesai";
+"Download failed" = "Unduhan gagal";
+"%lld downloads failed" = "%lld unduhan gagal";
+"Starting…" = "Memulai…";
+"Downloading %lld titles" = "Mengunduh %lld judul";
+"%@ of %@" = "%@ dari %@";
+"Paused · %@" = "Dijeda · %@";
+"Waiting for Wi-Fi · %@" = "Menunggu Wi-Fi · %@";

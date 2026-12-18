@@ -12,3 +12,14 @@
 "If it stays stuck, resetting clears the app's saved data and sign-ins, as reinstalling would. Your downloads stay." = "Se continuar bloqueado, repor apaga os dados guardados e as sessões da app, tal como reinstalá-la. As suas transferências mantêm-se.";
 "Keep waiting" = "Continuar a aguardar";
 "Reset" = "Repor";
+
+/* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
+"Downloaded" = "Transferido";
+"%lld downloads finished" = "%lld transferências concluídas";
+"Download failed" = "A transferência falhou";
+"%lld downloads failed" = "%lld transferências falharam";
+"Starting…" = "A iniciar…";
+"Downloading %lld titles" = "A transferir %lld títulos";
+"%@ of %@" = "%@ de %@";
+"Paused · %@" = "Em pausa · %@";
+"Waiting for Wi-Fi · %@" = "À espera de Wi-Fi · %@";

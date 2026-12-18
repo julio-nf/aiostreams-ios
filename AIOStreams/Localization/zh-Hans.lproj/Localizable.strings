@@ -12,3 +12,14 @@
 "If it stays stuck, resetting clears the app's saved data and sign-ins, as reinstalling would. Your downloads stay." = "如果一直卡住，重置会像重新安装一样清除应用保存的数据和登录信息。你的下载内容会保留。";
 "Keep waiting" = "继续等待";
 "Reset" = "重置";
+
+/* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
+"Downloaded" = "已下载";
+"%lld downloads finished" = "%lld 个下载已完成";
+"Download failed" = "下载失败";
+"%lld downloads failed" = "%lld 个下载失败";
+"Starting…" = "正在开始…";
+"Downloading %lld titles" = "正在下载 %lld 部作品";
+"%@ of %@" = "%@ / %@";
+"Paused · %@" = "已暂停 · %@";
+"Waiting for Wi-Fi · %@" = "等待 Wi-Fi · %@";

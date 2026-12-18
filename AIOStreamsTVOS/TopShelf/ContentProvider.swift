@@ -11,22 +11,28 @@ final class ContentProvider: TVTopShelfContentProvider {
     override func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
         // The app writes a list, even an empty one, whenever the page sends it. With none where this
         // extension can read it (the app not opened since it was installed, or a signing that gave
-        // the two no App Group in common), tvOS shows the Top Shelf image; the app menu lists the groups.
+        // the two no App Group in common), tvOS shows the Top Shelf image; the app menu's Top Shelf
+        // lines list both sides' groups, and what this extension noted here and why (`noteAsked`), which
+        // reaches the app only through a group they share.
         // Off in the page's Top Shelf setting (patches/web/0104): the Top Shelf image, as with nothing to show.
         // With no list in any group, the extension's own copy of the last one it read stands in, as after an
         // update that left the App Groups empty until the app runs.
+        let groups = "\(TopShelfStore.entitled.count) App Groups, \(TopShelfStore.folders.count) containers"
         let snapshot: TopShelfStore.Snapshot
+        let from: String
         if TopShelfStore.hasList {
             snapshot = TopShelfStore.remember()
+            from = "the app's list (\(groups))"
         } else if let kept = TopShelfStore.remembered() {
             snapshot = kept
+            from = "its own copy, no list in its \(groups)"
         } else {
-            TopShelfStore.noteAsked(shown: 0)
+            TopShelfStore.noteAsked(shown: 0, why: "no list in its \(groups) and no copy of its own")
             return completionHandler(nil)
         }
         let style = TopShelfStyle(rawValue: snapshot.style) ?? .thumbnails
         guard style != .off else {
-            TopShelfStore.noteAsked(shown: 0)
+            TopShelfStore.noteAsked(shown: 0, why: "off in the Top Shelf setting; from \(from)")
             return completionHandler(nil)
         }
         let items = snapshot.items
@@ -40,7 +46,18 @@ final class ContentProvider: TVTopShelfContentProvider {
                 section(text.continueWatching, items.filter(\.resumes)),
                 section(text.nextUp, items.filter { !$0.resumes }),
             ]).compactMap { $0 }
-        TopShelfStore.noteAsked(shown: sections.reduce(0) { $0 + $1.items.count })
+        let shown = sections.reduce(0) { $0 + $1.items.count }
+        let pictured = items.filter { item in
+            let address: String? = (posters ? item.poster : nil) ?? item.image
+            return address.flatMap(URL.init(string:)) != nil
+        }.count
+        let unlinked = items.filter { $0.playURL == nil }.count
+        var why = "\(items.count) in \(from), \(style.rawValue)"
+        why += snapshot.merged ? ", one row" : ", \(sections.count) rows"
+        why += ", \(pictured) with a picture"
+        if unlinked > 0 { why += ", \(unlinked) without a link" }
+        if items.isEmpty { why += "; the list is empty (nothing in Continue Watching or Next Up)" }
+        TopShelfStore.noteAsked(shown: shown, why: why)
         completionHandler(sections.isEmpty ? nil : TVTopShelfSectionedContent(sections: sections))
     }
 

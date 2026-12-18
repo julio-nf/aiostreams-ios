@@ -219,19 +219,19 @@ enum TopShelfStore {
         return try? JSONDecoder().decode(Snapshot.self, from: data)
     }
 
-    /// The extension notes when tvOS asked it for the Top Shelf, and what it showed.
-    static func noteAsked(shown: Int) {
-        let line = "\(ISO8601DateFormatter().string(from: Date())) \(shown)"
+    /// The extension notes when tvOS asked it for the Top Shelf, what it showed and why, for the app's report.
+    static func noteAsked(shown: Int, why: String) {
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(shown) \(why.prefix(400))"
         _ = write(Data(line.utf8), as: askedName)
     }
 
-    /// When tvOS last asked the extension, and how many titles it showed then.
-    static func lastAsked() -> (date: Date, shown: Int)? {
+    /// When tvOS last asked the extension, how many titles it showed then, and why (empty from a build before it said).
+    static func lastAsked() -> (date: Date, shown: Int, why: String)? {
         guard let data = newest(askedName), let text = String(data: data, encoding: .utf8) else { return nil }
-        let parts = text.split(separator: " ")
-        guard parts.count == 2, let date = ISO8601DateFormatter().date(from: String(parts[0])),
+        let parts = text.split(separator: " ", maxSplits: 2)
+        guard parts.count >= 2, let date = ISO8601DateFormatter().date(from: String(parts[0])),
               let shown = Int(parts[1]) else { return nil }
-        return (date, shown)
+        return (date, shown, parts.count > 2 ? String(parts[2]) : "")
     }
 
     /// The page asks Jellyfin for artwork 400 wide, for its own row; the Top Shelf draws it wider.

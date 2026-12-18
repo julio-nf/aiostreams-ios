@@ -2,8 +2,8 @@ name: AIOStreams
 options:
   bundleIdPrefix: io.github.aiostreams-ios
   deploymentTarget:
-    iOS: "18.0"
-    tvOS: "18.0"
+    iOS: "17.4"
+    tvOS: "17.4"
   createIntermediateGroups: true
   developmentLanguage: en
 settings:
@@ -68,9 +68,14 @@ targets:
         UIViewControllerBasedStatusBarAppearance: true
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIUserInterfaceStyle: Dark
-        # Playback keeps going with the screen off or the app in the background.
+        # Playback keeps going with the screen off or the app in the background. `processing` is for iOS's
+        # download progress card (DownloadStatus.swift), a continued processing task.
         UIBackgroundModes:
           - audio
+          - processing
+        # The progress card's task IDs, one new one per card (DownloadStatus.newTaskID reads this back).
+        BGTaskSchedulerPermittedIdentifiers:
+          - $(PRODUCT_BUNDLE_IDENTIFIER).downloads.*
         # Self-hosted servers, and many streams and live channels, are plain http, on the local
         # network or not. Only this key: with NSAllowsLocalNetworking (or the media or web content
         # ones) beside it, iOS and tvOS ignore it and allow plain http on the local network alone.

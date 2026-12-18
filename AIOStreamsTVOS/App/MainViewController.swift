@@ -472,6 +472,8 @@ final class MainViewController: UIViewController, RemoteReceiver {
         lines += AppAnswers.videoLines(player: engine, window: view.window)
         lines.append("")
         lines += MemoryLog.report
+        lines.append("")
+        lines += TopShelf.report
         let held = AetherPlayer.heldSourceConnection
         let priming = AudioOutput.primerEnabled
         let report = lines.joined(separator: "\n")
@@ -777,10 +779,13 @@ final class MainViewController: UIViewController, RemoteReceiver {
             sendToPage(AppAnswers.appInfo())
         case "log":
             // The page's `appLog`, into the app's log. Its subtitle sync lines (`[sync]`, patches/web/0025 and 0026) also go
-            // into the app menu's report, beside the app's own; the rest, such as live recovery's, would crowd it.
+            // into the app menu's report, beside the app's own, and its trailer and Top Shelf lines (`[trailer]`,
+            // `[top-shelf]`, patches/web/0162) into their logs; the rest, such as live recovery's, would crowd it.
             let line = String((message.text("message") ?? "").prefix(400))
             if line.hasPrefix("[sync]") {
                 EngineLogBook.note("[page] \(line)")
+            } else if line.hasPrefix("[trailer]") || line.hasPrefix("[top-shelf]") {
+                EngineLogBook.note(line)
             } else {
                 NSLog("[page] %@ %@", message.text("level") ?? "info", line)
             }

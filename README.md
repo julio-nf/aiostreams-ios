@@ -27,6 +27,7 @@ It follows the design of the official Android and desktop apps, which are a web 
 - The page talks to the app through `window.aiostreamsApp`, the same bridge (protocol 2) the Android and desktop apps use. The page itself is almost unchanged: `web/ios-host.patch` adds one small host (`platform: 'ios'`) so the page knows it's on iOS.
 - The video is drawn by AetherEngine beneath a transparent `WKWebView`. AetherEngine replaces mpv and ExoPlayer and brings FFmpeg demuxing, VideoToolbox and dav1d decoding, HDR10, HDR10+, Dolby Vision and HLG, and Atmos.
 - The engine leaves subtitle drawing to the app. A native layer between the video and the page draws them, in the style chosen in the page's subtitle settings.
+- Settings → Subtitles → **Font file** takes a .ttf or .otf from Files. The app keeps it in its own storage and registers it for itself alone, and subtitles draw in it, in Picture in Picture too. ASS subtitles keep their own fonts unless **Override styled** is on.
 - The app plays haptic feedback for the page, through the system's own generators (`Haptics.swift`): a tick as a choice changes, a tap as a press lands, and success, warning or error for outcomes, where iOS's own apps give one. A script watches the page for them; Settings → Interface → **Haptic feedback** turns it off, and it follows System Haptics in the iPhone's settings.
 - Live TV keeps a channel on disk from when it was tuned to, so it can be paused, rewound and fast forwarded, with a seek bar over what is kept and Go live to get back. Settings → Player → Live TV → **Rewind** sets how far back (Off to 2 hours, a half hour by default); the engine keeps it within a quarter of the free space. A long press on a channel in the guide or the channel list offers **Watch live**, and **Play from the start** for a programme on now that its channel keeps as catch-up; one played from its start keeps playing behind the channel while it's still on air, asking the provider for what has been recorded since, and goes on to the live channel when it reaches now. A catch-up that breaks off is asked for again from where it was, skipping a minute past a stretch the provider can't send, and a seek lands on its second, the added subtitles and picks kept, as on the Apple TV.
 
@@ -86,6 +87,7 @@ To run it from Xcode instead, run `scripts/build-web.sh`, then `xcodegen generat
 | `player-seek` | `engine.seek(to:exact:)` |
 | `player-subtitle-add`, `subtitle-file` | `addExternalSubtitleTrack` |
 | `player-style` (fit, subtitle look) | `videoGravity`, the overlay's style |
+| `subtitle-font` (name, base64 data, or none) | `SubtitleFont` keeps and registers it, answered with `subtitle-font` or `error` |
 | `player-thumbnail` | `scrubThumbnail(atSeconds:)`, served at `/thumbnail/…` |
 | `now-playing`, `media-key` | Now Playing info and lock screen controls |
 | `fullscreen` | landscape, no status bar or home indicator |

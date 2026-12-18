@@ -12,3 +12,14 @@
 "If it stays stuck, resetting clears the app's saved data and sign-ins, as reinstalling would. Your downloads stay." = "Αν παραμείνει κολλημένο, η επαναφορά διαγράφει τα αποθηκευμένα δεδομένα και τις συνδέσεις της εφαρμογής, όπως μια επανεγκατάσταση. Οι λήψεις σας παραμένουν.";
 "Keep waiting" = "Συνέχεια αναμονής";
 "Reset" = "Επαναφορά";
+
+/* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
+"Downloaded" = "Λήφθηκε";
+"%lld downloads finished" = "Ολοκληρώθηκαν %lld λήψεις";
+"Download failed" = "Η λήψη απέτυχε";
+"%lld downloads failed" = "Απέτυχαν %lld λήψεις";
+"Starting…" = "Έναρξη…";
+"Downloading %lld titles" = "Λήψη %lld τίτλων";
+"%@ of %@" = "%@ από %@";
+"Paused · %@" = "Σε παύση · %@";
+"Waiting for Wi-Fi · %@" = "Αναμονή για Wi-Fi · %@";

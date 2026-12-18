@@ -12,3 +12,14 @@
 "If it stays stuck, resetting clears the app's saved data and sign-ins, as reinstalling would. Your downloads stay." = "Se continuar travado, redefinir apaga os dados salvos e os logins do app, como reinstalá-lo. Seus downloads continuam.";
 "Keep waiting" = "Continuar esperando";
 "Reset" = "Redefinir";
+
+/* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
+"Downloaded" = "Baixado";
+"%lld downloads finished" = "%lld downloads concluídos";
+"Download failed" = "Falha no download";
+"%lld downloads failed" = "%lld downloads falharam";
+"Starting…" = "Iniciando…";
+"Downloading %lld titles" = "Baixando %lld títulos";
+"%@ of %@" = "%@ de %@";
+"Paused · %@" = "Pausado · %@";
+"Waiting for Wi-Fi · %@" = "Aguardando Wi-Fi · %@";

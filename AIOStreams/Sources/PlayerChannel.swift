@@ -1620,7 +1620,11 @@ final class PlayerChannel {
             overlay.gravity = gravity
         }
         if let look = message["subtitles"] as? [String: Any] {
-            let next = SubtitleLook(json: look)
+            var next = SubtitleLook(json: look)
+            // The font file the page keeps (Settings > Subtitles > Font file), by the family it registered as.
+            if let file = look["fontFile"] as? String, !file.isEmpty, let family = SubtitleFont.shared.family {
+                next.fontFamily = family
+            }
             if next != overlay.look { overlay.look = next }
         }
     }

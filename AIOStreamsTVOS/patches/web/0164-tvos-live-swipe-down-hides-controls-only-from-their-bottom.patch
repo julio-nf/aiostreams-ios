@@ -1,0 +1,46 @@
+diff --git a/packages/web/src/features/player/keys.ts b/packages/web/src/features/player/keys.ts
+index 78f1b5e..295c498 100644
+--- a/packages/web/src/features/player/keys.ts
++++ b/packages/web/src/features/player/keys.ts
+@@ -226,8 +226,8 @@ export function usePlayerKeys(keys: PlayerKeys): void {
+ 
+     /*
+      * On a channel, a swipe up or down on the Apple TV remote's clickpad shows the controls while they
+-     * are hidden, and a swipe down hides them while they show; a click on the clickpad's top or bottom
+-     * edge still changes channel. A swipe up over the controls moves along them as before. The app
++     * are hidden. While they show, a swipe up or down moves along them, and a swipe down hides them
++     * only from their bottom; a click on the clickpad's top or bottom edge still changes channel. The app
+      * tells a swipe's arrow from a click's (`__aioTV.swiping`, AIOStreamsTVOS).
+      */
+     const swiped = () =>
+@@ -244,10 +244,29 @@ export function usePlayerKeys(keys: PlayerKeys): void {
+       }
+       if (id !== 'player.volumeDown') return false;
+       const el = keyboardFocus();
+-      if (el && k().root.current?.contains(el)) el.blur();
++      const root = k().root.current;
++      // A swipe down moves down the controls as a swipe up moves up them, and hides them only from
++      // their bottom, with nothing below to go to (AIOStreamsTVOS).
++      if (el && root?.contains(el) && controlBelow(root, el)) return false;
++      if (el && root?.contains(el)) el.blur();
+       k().hide();
+       return true;
+     };
++    /** A control drawn below `el` in the player, which Down can go to. */
++    const controlBelow = (root: HTMLElement, el: HTMLElement) => {
++      const bottom = el.getBoundingClientRect().bottom;
++      return [
++        ...root.querySelectorAll<HTMLElement>(
++          'button:not(:disabled), [tabindex]:not([tabindex="-1"])'
++        ),
++      ].some(
++        (c) =>
++          c !== el &&
++          !el.contains(c) &&
++          c.getClientRects().length > 0 &&
++          c.getBoundingClientRect().top >= bottom - 1
++      );
++    };
+ 
+     const actions: Partial<
+       Record<ActionId, (input: string, repeat: boolean) => Outcome>

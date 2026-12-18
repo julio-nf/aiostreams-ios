@@ -18,6 +18,9 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
     private let stats = StatsLabel()
     private let levels = Levels()
     private let bridge = Bridge()
+    /// The iPad's back swipe, from the window's edge rather than the screen's.
+    private var windowEdgeSwipe: UIPanGestureRecognizer?
+    private static let edgeBand: CGFloat = 24
     private var webView: WKWebView!
     /// The bottom bar as the system's Liquid glass, over the page's own unseen one.
     private var nativeBar: NativeBar!
@@ -137,11 +140,23 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
         }
         // A swipe in from either edge goes back, as on Android: the page slides off with the finger
         // over the one beneath (upstream `back-slide.ts`, fed as the Android app feeds it).
-        for edge in [UIRectEdge.left, .right] {
-            let swipe = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(backSwipe(_:)))
-            swipe.edges = edge
+        // On an iPad the window needn't reach the screen's edges (windowed apps, Stage Manager, Split
+        // View, Slide Over), and a screen-edge swipe never starts there: it's a pan from the window's
+        // edge instead (`gestureRecognizerShouldBegin`).
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let swipe = UIPanGestureRecognizer(target: self, action: #selector(backSwipe(_:)))
+            swipe.maximumNumberOfTouches = 1
+            swipe.delegate = self
             webView.addGestureRecognizer(swipe)
             webView.scrollView.panGestureRecognizer.require(toFail: swipe)
+            windowEdgeSwipe = swipe
+        } else {
+            for edge in [UIRectEdge.left, .right] {
+                let swipe = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(backSwipe(_:)))
+                swipe.edges = edge
+                webView.addGestureRecognizer(swipe)
+                webView.scrollView.panGestureRecognizer.require(toFail: swipe)
+            }
         }
         // Drags of the small video, which the page can't follow over the app's own video.
         let drag = UIPanGestureRecognizer(target: self, action: #selector(dragMiniPlayer(_:)))
@@ -282,9 +297,10 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
 
     /// The finger's share of the width, which the page moves by; let go past a third, or flicked,
     /// it goes back, else it slides home again. Full screen, the player keeps the edges.
-    @objc private func backSwipe(_ swipe: UIScreenEdgePanGestureRecognizer) {
+    @objc private func backSwipe(_ swipe: UIPanGestureRecognizer) {
         let width = max(webView.bounds.width, 1)
-        let fromRight = swipe.edges == .right
+        let fromRight = (swipe as? UIScreenEdgePanGestureRecognizer).map { $0.edges == .right }
+            ?? (swipeStart(swipe) > width / 2)
         let sign: CGFloat = fromRight ? -1 : 1
         let progress = min(max(sign * swipe.translation(in: webView).x / width, 0), 1)
         switch swipe.state {
@@ -314,7 +330,18 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
     // MARK: - The mini player's drag
 
     /// Only a drag that starts on the small video, where the page lets it be dragged.
+    /// Where a swipe's finger came down, across the page.
+    private func swipeStart(_ swipe: UIPanGestureRecognizer) -> CGFloat {
+        swipe.location(in: webView).x - swipe.translation(in: webView).x
+    }
+
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if let swipe = windowEdgeSwipe, gestureRecognizer === swipe {
+            // A sideways pan inward from within a finger's width of the window's left or right edge.
+            let start = swipeStart(swipe), width = webView.bounds.width, velocity = swipe.velocity(in: webView)
+            guard !fullscreen, abs(velocity.x) > abs(velocity.y) else { return false }
+            return (start <= Self.edgeBand && velocity.x > 0) || (start >= width - Self.edgeBand && velocity.x < 0)
+        }
         guard gestureRecognizer is UIPanGestureRecognizer, gestureRecognizer.view === view else { return true }
         guard let rect = stage.draggableRect else { return false }
         return rect.contains(gestureRecognizer.location(in: webView))
@@ -411,6 +438,15 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
             present(share, animated: true)
         case "crash-report":
             bridge.send(["type": "crash-report"])
+        case "subtitle-font":
+            // Settings > Subtitles > Font file: kept and registered for the player's subtitles, or dropped.
+            do {
+                try SubtitleFont.shared.keep(name: message["name"] as? String, base64: message["data"] as? String)
+                bridge.send(["type": "subtitle-font"])
+            } catch {
+                AppLog.warn("subtitle-font", error.localizedDescription)
+                bridge.send(["type": "error", "message": "subtitle font: \(error.localizedDescription)"])
+            }
         case "links-ready":
             linksReady = true
             for link in pendingLinks { bridge.send(["type": "link", "url": link]) }

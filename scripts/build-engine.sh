@@ -11,7 +11,7 @@ crate="$here/native/engine"
 out="$here/build/AIOStreamsEngine.xcframework"
 
 # The app's own floor, so the linker doesn't warn about objects built for an older system.
-export IPHONEOS_DEPLOYMENT_TARGET=18.0
+export IPHONEOS_DEPLOYMENT_TARGET=17.4
 
 build=(cargo build --locked --release --manifest-path "$crate/Cargo.toml")
 
